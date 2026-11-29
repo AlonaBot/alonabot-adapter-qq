@@ -4,6 +4,8 @@
 
 遵循同步自 Core 的[编码规范](docs/coding-standards.zh-CN.md)和本仓流程。工具与检查见[开发指南](docs/development.zh-CN.md)。较大的行为或数据改动先开 Issue 说明使用场景和预期结果。添加依赖前说明必要性和替代方案，取得维护者明确批准后再添加。
 
+SDK 版本固定在 `go.mod`，由 Dependabot 每天检查并开 `build/deps` PR 升级。
+
 ## 分支与提交
 
 从最新 `main` 创建用途明确的分支，例如 `feat/greeting`、`fix/config`、`docs/usage`。Git 写操作在独立 worktree 进行；一个 PR 解决一个连贯问题，并保留其他贡献者的工作。commit、push 和发布遵循维护者的明确授权。

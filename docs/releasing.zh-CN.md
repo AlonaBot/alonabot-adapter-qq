@@ -14,7 +14,7 @@ alonabot pack . --target linux/amd64 --out bin
 
 更新 `plugin.yaml` 版本和 `changelog/<版本>/{en-US,zh-CN}.md`。PR 审查通过并由维护者合并后，取得发布授权，再推送匹配版本的 `v*` 标签。
 
-[Release 工作流](../.github/workflows/release.yml)解析 SDK `latest`、构建对应 CLI、运行测试和组件检查，然后执行：
+[Release 工作流](../.github/workflows/release.yml)使用 `go.mod` 固定的 SDK 版本（由 Dependabot 升级）、构建对应 CLI、运行测试和组件检查，然后执行：
 
 ```fish
 bash scripts/release.sh v0.1.0 AlonaBot/alonabot-adapter-qq

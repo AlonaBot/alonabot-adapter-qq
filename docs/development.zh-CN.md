@@ -9,12 +9,13 @@ go mod download
 env GOTOOLCHAIN=(go env GOVERSION) go -C (go list -m -f '{{.Dir}}' github.com/AlonaBot/AlonaBot) install ./cmd/alonabot
 go build ./...
 go vet ./...
+golangci-lint run
 go test -race -count=1 ./...
 alonabot check .
 alonabot test .
 ```
 
-将 Go bin 目录加入 PATH。CI 与发布沿用模板的 `go get github.com/AlonaBot/AlonaBot@latest` 策略，再构建匹配 CLI；本地同步升级后审阅 module 文件。
+将 Go bin 目录加入 PATH。SDK 版本固定在 `go.mod`，由 Dependabot 每天检查并开 `build/deps` PR 升级；CI 使用固定版本构建匹配的 CLI。
 
 ## 代码入口
 

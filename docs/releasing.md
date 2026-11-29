@@ -14,7 +14,7 @@ The template release flow supports linux/amd64, linux/arm64, darwin/amd64, darwi
 
 Update `plugin.yaml` and `changelog/<version>/{en-US,zh-CN}.md`. After review and maintainer merge, obtain release authorization before pushing the matching `v*` tag.
 
-The [Release workflow](../.github/workflows/release.yml) resolves SDK `latest`, builds its matching CLI, runs tests/component checks and invokes:
+The [Release workflow](../.github/workflows/release.yml) uses the SDK version pinned in `go.mod` (upgraded by Dependabot), builds its matching CLI, runs tests/component checks and invokes:
 
 ```fish
 bash scripts/release.sh v0.1.0 AlonaBot/alonabot-adapter-qq

@@ -9,12 +9,13 @@ go mod download
 env GOTOOLCHAIN=(go env GOVERSION) go -C (go list -m -f '{{.Dir}}' github.com/AlonaBot/AlonaBot) install ./cmd/alonabot
 go build ./...
 go vet ./...
+golangci-lint run
 go test -race -count=1 ./...
 alonabot check .
 alonabot test .
 ```
 
-Add the Go bin directory to PATH. CI/releases retain the template's `go get github.com/AlonaBot/AlonaBot@latest` policy, followed by building the matching CLI. Review module changes after local SDK upgrades.
+Add the Go bin directory to PATH. The SDK version is pinned in `go.mod`; Dependabot checks daily and opens `build/deps` PRs to upgrade it. CI builds the matching CLI using the pinned version.
 
 ## Source entry points
 
