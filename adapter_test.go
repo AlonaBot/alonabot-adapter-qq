@@ -87,7 +87,7 @@ type Value struct { Text string ` + "`json:\"text\"`" + ` }
 func New() *sdk.Plugin {
  p:=sdk.NewPlugin()
  action:=button.Define[Value]("choose")
- p.On(sdk.MessageCreated).Handle(func(c *sdk.Context) (handlerErr error) {
+ p.On(sdk.MessageCreated).Handle(func(c *sdk.EventContext) (handlerErr error) {
   defer func(){if handlerErr!=nil {Failures<-handlerErr}}()
   if c.Text()=="inline" {_,err:=c.Send(message.Image(message.MediaSource{InlineBase64:"UVEtbWVkaWE="}));return err}
   if c.Text()=="upload" {ref,err:=media.Upload(c,bytes.NewReader([]byte("QQ-media")),"image/png");if err!=nil{return err};_,err=c.Send(message.Image(ref.Source()));return err}
@@ -99,7 +99,7 @@ func New() *sdk.Plugin {
   _,err:=c.Send(message.Chain{message.Markdown("choose"),message.Buttons([]message.Button{action.Button("确认",Value{Text:"selected"}),message.URLButton("文档","https://example.com")})})
   return err
  })
- button.On(p,action).Handle(func(c *sdk.Context,v Value) (handlerErr error) {
+ button.On(p,action).Handle(func(c *sdk.EventContext,v Value) (handlerErr error) {
   defer func(){if handlerErr!=nil {Failures<-handlerErr}}()
   _,err:=c.Send(message.Text(v.Text+":"+c.Event().Actor.ExternalUserID))
   return err
