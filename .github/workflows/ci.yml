@@ -111,6 +111,9 @@ jobs:
             printf '%s\n' "$unformatted"
             exit 1
           fi
+      - name: Check comment format
+        if: needs.repository.outputs.has_go == 'true'
+        run: go run github.com/AlonaBot/AlonaBot/scripts/commentcheck@v0.5.1-0.20261203071811-a5921fe1d57c .
       - name: Build matching SDK CLI with component toolchain
         if: needs.repository.outputs.has_component == 'true'
         shell: bash
