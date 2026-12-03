@@ -37,6 +37,7 @@ func (a *Adapter) webhook(w http.ResponseWriter, r *http.Request) {
 		}
 	})
 	defer interrupt()
+
 	// 1. 验证原始请求体，解析前确认请求由本账号的 QQ 平台签发。
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
@@ -54,6 +55,7 @@ func (a *Adapter) webhook(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid QQ webhook payload", http.StatusBadRequest)
 		return
 	}
+
 	// 2. 地址验证签名使用 event_ts 与 plain_token；普通事件在 Core 接纳后确认。
 	switch p.Op {
 	case opValidation:

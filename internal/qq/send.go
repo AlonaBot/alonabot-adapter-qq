@@ -72,6 +72,7 @@ func (i *instance) Send(ctx context.Context, to string, chain message.Chain) (*m
 	if safe != nil {
 		return result, safe
 	}
+
 	// 1. 串行分配消息序号，发送未知也占用该序号，避免后续操作复用。
 	i.sendMu.Lock()
 	defer i.sendMu.Unlock()
@@ -98,6 +99,7 @@ func (i *instance) Send(ctx context.Context, to string, chain message.Chain) (*m
 	if time.Since(reply.At) > replyWindow {
 		reply = replyContext{}
 	}
+
 	// 2. 预取全部媒体来源；来源错误在产生 QQ 发送副作用前返回。
 	urls := make([]string, len(parts))
 	for index, part := range parts {
@@ -126,6 +128,7 @@ func (i *instance) Send(ctx context.Context, to string, chain message.Chain) (*m
 		}
 		urls[index] = address
 	}
+
 	// 3. 每个物理操作保存状态，首次失败后其余操作保留为未尝试。
 	result.Status = message.SendAccepted
 	var firstError *errcode.Error

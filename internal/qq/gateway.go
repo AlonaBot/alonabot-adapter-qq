@@ -77,6 +77,7 @@ func (i *instance) connect(ctx context.Context) (*gateway, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	// 2. 已保存 Session 时恢复；失效时由接收循环清除 Session 后重新鉴权。
 	i.receiveMu.Lock()
 	previous := i.cursor

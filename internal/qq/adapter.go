@@ -110,6 +110,7 @@ func (a *Adapter) Start(ctx context.Context, req adapter.StartRequest, core adap
 	if account.ID == "" {
 		return nil, errors.New("QQ account response has no id")
 	}
+
 	// 2. 实例生命期独立于启动 RPC；Stop 取消连接和已进入的操作。
 	lifetime, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	i := &instance{owner: a, id: req.InstanceID, config: config, client: c, core: core, account: adapter.Account{ID: account.ID, DisplayName: account.Username}, ctx: lifetime, cancel: cancel, done: make(chan struct{}), key: signingKey(config.AppSecret)}
@@ -133,6 +134,7 @@ func (a *Adapter) Start(ctx context.Context, req adapter.StartRequest, core adap
 			return nil, c.safe(err)
 		}
 	}
+
 	// 3. 注册后才对公开路由可见，避免访问半初始化实例。
 	a.mu.Lock()
 	if _, exists := a.instances[i.id]; exists {
