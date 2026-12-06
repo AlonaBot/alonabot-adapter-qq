@@ -2,18 +2,19 @@ package qq_test
 
 import (
 	"fmt"
-	qq "github.com/AlonaBot/alonabot-adapter-qq"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime/debug"
 	"testing"
+
+	qq "github.com/AlonaBot/alonabot-adapter-qq"
 )
 
 // TestQQAdapter 经生成资源、真实 Core/SDK 与本地 QQ 服务验证两种接入和按钮闭环。
 func TestQQAdapter(t *testing.T) {
-	// 显式依赖被测包，使测试缓存跟随 Adapter 源码变化。
-	if got := qq.New().Descriptor().AdapterID; got != qq.AdapterID {
+	// 1. 确认公开入口身份，并创建依赖当前适配器源码的隔离工程。
+	if got := qq.New().Registry().AdapterID(); got != qq.AdapterID {
 		t.Fatalf("adapter id: %q", got)
 	}
 	cli, err := exec.LookPath("alonabot")
@@ -40,6 +41,8 @@ func TestQQAdapter(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+
+	// 2. 使用匹配 SDK 的 CLI 生成资源并构建真实 Core 库模式应用。
 	command := exec.CommandContext(t.Context(), "go", "mod", "tidy")
 	command.Dir = directory
 	if output, err := command.CombinedOutput(); err != nil {
@@ -61,6 +64,8 @@ func TestQQAdapter(t *testing.T) {
 	if err != nil || len(binaries) != 1 {
 		t.Fatalf("integration executable: %v, %v", binaries, err)
 	}
+
+	// 3. 执行应用并报告 QQ 模拟端的集成断言结果。
 	command = exec.CommandContext(t.Context(), filepath.Join(directory, "bin", binaries[0].Name()))
 	command.Dir = directory
 	if output, err := command.CombinedOutput(); err != nil {
@@ -77,6 +82,7 @@ import (
  "github.com/AlonaBot/AlonaBot/sdk/media"
  "github.com/AlonaBot/AlonaBot/sdk"
  "github.com/AlonaBot/AlonaBot/sdk/button"
+ "github.com/AlonaBot/AlonaBot/sdk/event"
  "github.com/AlonaBot/AlonaBot/sdk/message"
 )
 // Failures 将 SDK Handler 的失败送回集成验收主循环。
@@ -87,7 +93,7 @@ type Value struct { Text string ` + "`json:\"text\"`" + ` }
 func New() *sdk.Plugin {
  p:=sdk.NewPlugin()
  action:=button.Define[Value]("choose")
- p.On(sdk.MessageCreated).Handle(func(c *sdk.EventContext) (handlerErr error) {
+ p.On(event.MessageCreated).Handle(func(c *sdk.EventContext) (handlerErr error) {
   defer func(){if handlerErr!=nil {Failures<-handlerErr}}()
   if c.Text()=="inline" {_,err:=c.Send(message.Image(message.MediaSource{InlineBase64:"UVEtbWVkaWE="}));return err}
   if c.Text()=="upload" {ref,err:=media.Upload(c,bytes.NewReader([]byte("QQ-media")),"image/png");if err!=nil{return err};_,err=c.Send(message.Image(ref.Source()));return err}
@@ -125,7 +131,7 @@ import (
  "strings"
  "sync"
  "time"
- "github.com/AlonaBot/AlonaBot"
+ alonabot "github.com/AlonaBot/AlonaBot/embedded"
  qq "github.com/AlonaBot/alonabot-adapter-qq"
  "github.com/coder/websocket"
  "qqintegration/probe"

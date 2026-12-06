@@ -12,7 +12,10 @@ import (
 const AdapterID = "qq"
 
 // component 保持工程入口身份，SDK 通过此包绑定组件资源。
-type component struct{ adapter.Adapter }
+type component struct{ *implementation.Adapter }
+
+// Instance 提供一个 QQ 账号的生命周期和标准消息能力。
+type Instance = implementation.Instance
 
 // New 创建同时提供 WebSocket 与 Webhook 接入的适配器。
-func New() adapter.Adapter { return &component{implementation.New()} }
+func New() adapter.Adapter[*Instance] { return &component{implementation.New()} }

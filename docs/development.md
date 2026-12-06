@@ -21,7 +21,7 @@ The root [`.pre-commit-config.yaml`](../.pre-commit-config.yaml) runs `gofmt -w`
 
 ## Source entry points
 
-- `qq.go`: public `New() adapter.Adapter`, preserving the component resource identity.
+- `qq.go`: public `New() adapter.Adapter[*Instance]`, preserving the component resource identity.
 - `internal/qq/`: account lifecycle, HTTP client, Webhook/WebSocket, events, media and send planning.
 - `cmd/alonabot-adapter-qq/`: calls `sdk.RunAdapter`.
 - `adapter_config_schema.json`, `plugin.yaml`: account schema and identity, embedded by SDK build overlays.

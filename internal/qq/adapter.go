@@ -17,10 +17,11 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/adapter"
+	"github.com/AlonaBot/AlonaBot/sdk/component"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
+	"github.com/AlonaBot/AlonaBot/sdk/web"
 )
 
 const adapterID = "qq"
@@ -38,6 +39,9 @@ type configuration struct {
 	Sandbox       bool   `json:"sandbox"`
 	GuildMessages string `json:"guild_messages"`
 }
+
+// Instance 提供 QQ 账号的生命周期、消息发送和媒体读取。
+type Instance = instance
 
 // instance 的 opMu 保护操作计数和排空通道；receiveMu 串行化事件提交和状态写入。
 type instance struct {
@@ -63,25 +67,36 @@ type instance struct {
 // New 创建独立的 QQ Adapter。
 func New() *Adapter { return &Adapter{instances: make(map[string]*instance)} }
 
-// Descriptor 登记由 SDK 托管且由 QQ 签名认证的公开回调入口。
-func (a *Adapter) Descriptor() *adapter.Descriptor {
-	return &adapter.Descriptor{AdapterID: adapterID, Capabilities: capabilities(), HTTP: []adapter.HTTPRoute{
-		{Method: http.MethodPost, Path: "/webhook/", Auth: adapter.AuthPlatformToken, Handler: http.HandlerFunc(a.webhook)},
+// Registry 登记 QQ 的标准消息格式、媒体来源和附着格式。
+func (a *Adapter) Registry() *adapter.Registry[*Instance] {
+	media := adapter.FormatPolicy{Sources: []message.MediaSourceName{
+		message.SourceHTTPSURL, message.SourceMediaRef, message.SourceIncoming, message.SourceInlineBase64,
 	}}
+	return adapter.NewRegistry[*Instance](adapterID).
+		Support(message.StandardMarkdown.Key(), adapter.FormatPolicy{}).
+		Support(message.StandardQuote.Key(), adapter.FormatPolicy{}).
+		Support(message.StandardButtons.Key(), adapter.FormatPolicy{
+			ButtonLabelLimit: &message.TextLimit{Max: keyboardMaxLabelCharacters, Unit: message.TextUnicodeCodePoints},
+		}).
+		Support(message.StandardImage.Key(), media).
+		Support(message.StandardVideo.Key(), media).
+		Support(message.StandardVoice.Key(), media).
+		Support(message.StandardFile.Key(), media)
 }
 
-func capabilities() []message.Capability {
-	names := []string{"message.send", "message.markdown", "message.reference", "message.buttons", "message.voice", "media.read"}
-	out := make([]message.Capability, 0, len(names))
-	for _, name := range names {
-		out = append(out, message.Capability{Name: name, Version: 1, Supported: true})
-	}
-	return out
+// RegisterHTTP 为当前 Session 登记由 QQ 签名认证的公开回调入口。
+func (a *Adapter) RegisterHTTP(routes web.Registrar) {
+	web.Register(routes, web.Route{
+		Method:  http.MethodPost,
+		Path:    webhookPath,
+		Auth:    web.AuthPlatformToken,
+		Handler: http.HandlerFunc(a.webhook),
+	})
 }
 
 // Start 校验凭证、验证账号并建立所选接收链路。
-func (a *Adapter) Start(ctx context.Context, req adapter.StartRequest, core adapter.Core) (adapter.Instance, error) {
-	// 1. 配置错误只报告字段与结构原因，避免回显凭据。
+func (a *Adapter) Start(ctx context.Context, req adapter.StartRequest, core adapter.Core) (*Instance, error) {
+	// 1. 解析账号配置并经 QQ API 验证身份；配置诊断省略凭据。
 	config := configuration{Mode: "webhook", GuildMessages: "mentions"}
 	if err := json.Unmarshal(req.ConfigJSON, &config); err != nil {
 		return nil, errors.New("invalid QQ instance configuration JSON")
@@ -111,10 +126,10 @@ func (a *Adapter) Start(ctx context.Context, req adapter.StartRequest, core adap
 		return nil, errors.New("QQ account response has no id")
 	}
 
-	// 2. 实例生命期独立于启动 RPC；Stop 取消连接和已进入的操作。
+	// 2. 创建独立实例生命周期，恢复游标并建立 WebSocket 连接。
 	lifetime, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	i := &instance{owner: a, id: req.InstanceID, config: config, client: c, core: core, account: adapter.Account{ID: account.ID, DisplayName: account.Username}, ctx: lifetime, cancel: cancel, done: make(chan struct{}), key: signingKey(config.AppSecret)}
-	i.directory = filepath.Join(sdk.PluginDataDir(ctx), "qq", fileKey(req.InstanceID), fileKey(config.AppID))
+	i.directory = filepath.Join(component.DataDir(ctx), "qq", fileKey(req.InstanceID), fileKey(config.AppID))
 	if err := os.MkdirAll(i.directory, 0700); err != nil {
 		cancel()
 		return nil, fmt.Errorf("create QQ instance state: %w", err)
@@ -157,9 +172,6 @@ func (a *Adapter) Start(ctx context.Context, req adapter.StartRequest, core adap
 
 // Account 返回由 QQ API 验证的机器人身份。
 func (i *instance) Account() adapter.Account { return i.account }
-
-// Capabilities 返回实例已实现的通用能力；发送时再检查具体场景。
-func (i *instance) Capabilities() []message.Capability { return capabilities() }
 
 // Stop 先取消网络操作，再等待接收和已进入的请求结束。
 func (i *instance) Stop(ctx context.Context) error {

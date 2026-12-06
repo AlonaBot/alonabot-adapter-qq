@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-
 	"errors"
 	"io"
 	"mime/multipart"
@@ -16,6 +15,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/AlonaBot/AlonaBot/sdk/adapter"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
@@ -56,8 +56,39 @@ func messagePath(scene, id string) string {
 	}
 }
 
-// Send 在首个平台请求前生成有序发送计划，逐项保留成功、拒绝或结果未知。
-func (i *instance) Send(ctx context.Context, to string, chain message.Chain) (*message.SendResult, *errcode.Error) {
+// SendText 通过 QQ 整链发送流程独立发送文本并返回物理回执。
+func (i *instance) SendText(ctx context.Context, to string, segment message.TextSegment) (*message.SendResult, *errcode.Error) {
+	return i.SendChain(ctx, to, message.Chain{segment})
+}
+
+// SendMention 通过 QQ 整链发送流程独立发送提及并返回物理回执。
+func (i *instance) SendMention(ctx context.Context, to string, segment message.MentionSegment) (*message.SendResult, *errcode.Error) {
+	return i.SendChain(ctx, to, message.Chain{segment})
+}
+
+// SendImage 通过 QQ 整链发送流程独立发送图片并返回物理回执。
+func (i *instance) SendImage(ctx context.Context, to string, segment message.ImageSegment) (*message.SendResult, *errcode.Error) {
+	return i.SendChain(ctx, to, message.Chain{segment})
+}
+
+// SendVideo 通过 QQ 整链发送流程独立发送视频并返回物理回执。
+func (i *instance) SendVideo(ctx context.Context, to string, segment message.VideoSegment) (*message.SendResult, *errcode.Error) {
+	return i.SendChain(ctx, to, message.Chain{segment})
+}
+
+// SendVoice 通过 QQ 整链发送流程独立发送语音并返回物理回执。
+func (i *instance) SendVoice(ctx context.Context, to string, segment message.VoiceSegment) (*message.SendResult, *errcode.Error) {
+	return i.SendChain(ctx, to, message.Chain{segment})
+}
+
+// SendFile 通过 QQ 整链发送流程独立发送文件并返回物理回执。
+func (i *instance) SendFile(ctx context.Context, to string, segment message.FileSegment) (*message.SendResult, *errcode.Error) {
+	return i.SendChain(ctx, to, message.Chain{segment})
+}
+
+// SendChain 在首个平台请求前生成有序发送计划，逐项保留成功、拒绝或结果未知。
+func (i *instance) SendChain(ctx context.Context, to string, chain message.Chain) (*message.SendResult, *errcode.Error) {
+	// 1. 在调用 QQ 平台前解析目标、编译整链并建立实例操作。
 	result := &message.SendResult{Session: to, AdapterInstanceID: i.id, Status: message.SendRejected}
 	ctx, finish, err := i.operation(ctx)
 	if err != nil {
@@ -73,7 +104,13 @@ func (i *instance) Send(ctx context.Context, to string, chain message.Chain) (*m
 		return result, safe
 	}
 
-	// 1. 串行分配消息序号，发送未知也占用该序号，避免后续操作复用。
+	// 准备阶段失败时仍返回已编译的完整计划；执行后由实际物理回执替换。
+	result.PartResults = make([]message.PartResult, len(parts))
+	for index, part := range parts {
+		result.PartResults[index] = message.PartResult{PartIndex: uint32(index), SegmentIndexes: part.indexes, Status: message.PartNotAttempted}
+	}
+
+	// 2. 串行读取被动回复上下文；后续发送未知也占用已分配的序号。
 	i.sendMu.Lock()
 	defer i.sendMu.Unlock()
 	var latest replyContext
@@ -100,9 +137,12 @@ func (i *instance) Send(ctx context.Context, to string, chain message.Chain) (*m
 		reply = replyContext{}
 	}
 
-	// 2. 预取全部媒体来源；来源错误在产生 QQ 发送副作用前返回。
+	// 3. 预取全部媒体来源；来源错误在产生 QQ 发送副作用前返回。
 	urls := make([]string, len(parts))
 	for index, part := range parts {
+		if ctx.Err() != nil {
+			break
+		}
 		if part.media == nil {
 			continue
 		}
@@ -124,20 +164,35 @@ func (i *instance) Send(ctx context.Context, to string, chain message.Chain) (*m
 		}
 		address, err := i.mediaURL(ctx, *part.media)
 		if err != nil {
+			if code := errcode.Of(err); code != 0 {
+				return result, code.New(i.client.safe(err).Error())
+			}
+			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				safe, _ := sendError(i.client, err, false)
+				return result, safe
+			}
 			return result, errcode.FailedPrecondition.New(i.client.safe(err).Error())
 		}
 		urls[index] = address
 	}
 
-	// 3. 每个物理操作保存状态，首次失败后其余操作保留为未尝试。
-	result.Status = message.SendAccepted
+	// 4. 顺序执行物理操作，首次失败或取消后将剩余操作标为未尝试。
+	receipts := adapter.NewReceipt(to, i.id)
+	var acceptedAt time.Time
 	var firstError *errcode.Error
 	for index, part := range parts {
-		receipt := message.PartResult{PartIndex: uint32(index), SegmentIndexes: part.indexes, Status: message.PartNotAttempted}
+		receipt := message.PartResult{SegmentIndexes: part.indexes, Status: message.PartNotAttempted}
 		if firstError != nil {
-			result.PartResults = append(result.PartResults, receipt)
+			receipts.MarkNotAttempted(part.indexes)
 			continue
 		}
+		if err := ctx.Err(); err != nil {
+			firstError, _ = sendError(i.client, err, false)
+			receipt.Error = firstError
+			receipts.Add(receipt)
+			continue
+		}
+
 		body := map[string]any{}
 		if scene == "group" || scene == "c2c" {
 			body["msg_type"] = 0
@@ -174,7 +229,7 @@ func (i *instance) Send(ctx context.Context, to string, chain message.Chain) (*m
 				firstError = errcode.Internal.New(err.Error())
 				receipt.Status = message.PartNotAttempted
 				receipt.Error = firstError
-				result.PartResults = append(result.PartResults, receipt)
+				receipts.Add(receipt)
 				continue
 			}
 		}
@@ -216,57 +271,51 @@ func (i *instance) Send(ctx context.Context, to string, chain message.Chain) (*m
 			}
 		}
 		if sendErr == nil {
-			attempted = true
+			sendErr = ctx.Err()
+		}
+		if sendErr == nil {
 			if part.media != nil && (scene == "channel" || scene == "dm") && urls[index] == "" {
-				sendErr = i.sendImage(ctx, messagePath(scene, id), body, *part.media, &sent)
+				attempted, sendErr = i.sendImage(ctx, messagePath(scene, id), body, *part.media, &sent)
 			} else {
+				attempted = true
 				sendErr = i.client.call(ctx, http.MethodPost, messagePath(scene, id), body, &sent)
 			}
 		}
 		if sendErr != nil {
 			firstError, receipt.Status = sendError(i.client, sendErr, attempted)
 			receipt.Error = firstError
-			if hasAccepted(result) {
-				result.Status = message.SendPartial
-			} else if receipt.Status == message.PartUnknown {
-				result.Status = message.SendUnknown
-			} else {
-				result.Status = message.SendRejected
-			}
 		} else {
 			receipt.Status = message.PartAccepted
 			receipt.MessageIDsUnavailable = sent.ID == ""
 			if sent.ID != "" {
 				receipt.PlatformMessageIDs = []string{sent.ID}
-				result.PlatformMessageIDs = append(result.PlatformMessageIDs, sent.ID)
-				if result.PrimaryPlatformMessageID == "" {
-					result.PrimaryPlatformMessageID = sent.ID
-				}
 			}
-			result.ProviderAcceptedAt = time.Now()
+			acceptedAt = time.Now()
 			if part.keyboard != nil && sent.ID != "" {
 				if err := i.writeState("keyboard", sent.ID, to); err != nil {
 					firstError = errcode.Internal.New(err.Error())
 					receipt.Error = firstError
-					result.Status = message.SendPartial
 				}
 			}
 		}
-		result.PartResults = append(result.PartResults, receipt)
+		receipts.Add(receipt)
 	}
-	if firstError != nil && result.Status == message.SendAccepted {
-		if hasAccepted(result) {
-			result.Status = message.SendPartial
-		} else {
-			result.Status = message.SendRejected
-		}
+
+	// 5. 汇总已确认消息 ID、原始片段下标和首个错误；已发送但绑定落盘失败计为部分成功。
+	result, safe = receipts.Result(acceptedAt, nil)
+	if safe != nil && result.Status == message.SendAccepted {
+		result.Status = message.SendPartial
 	}
-	return result, firstError
+	return result, safe
 }
 
+// sendError 根据 QQ 响应、取消状态和消息请求是否发起分类错误，保留脱敏后的平台原文。
 func sendError(c *client, err error, attempted bool) (*errcode.Error, message.PartStatus) {
 	var rejected *apiError
 	code, status := errcode.Unavailable, message.PartUnknown
+	if upstream := errcode.Of(err); upstream != 0 {
+		code = upstream
+	}
 	if !attempted {
 		status = message.PartRejected
 	}
@@ -285,12 +334,17 @@ func sendError(c *client, err error, attempted bool) (*errcode.Error, message.Pa
 			code = errcode.ResourceExhausted
 		}
 	}
+
 	if errors.Is(err, context.Canceled) {
 		code = errcode.Cancelled
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
 		code = errcode.DeadlineExceeded
 	}
+	if !attempted && (code == errcode.Cancelled || code == errcode.DeadlineExceeded) {
+		status = message.PartNotAttempted
+	}
+
 	return code.New(c.safe(err).Error()), status
 }
 
@@ -316,13 +370,26 @@ func (i *instance) mediaURL(ctx context.Context, source message.MediaSource) (st
 	return address, err
 }
 
-func (i *instance) sendImage(ctx context.Context, path string, fields map[string]any, source message.MediaSource, out any) error {
+// sendImage 流式上传频道图片，返回消息请求是否已发起及完整错误。
+// out 非 nil 时接收 QQ JSON 响应；媒体与令牌准备失败时返回 false。
+// 请求开始后的流读取错误保留为已尝试。
+func (i *instance) sendImage(ctx context.Context, path string, fields map[string]any, source message.MediaSource, out any) (bool, error) {
+	// 1. 打开媒体并取得账号令牌，准备失败时关闭已打开的媒体。
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	reader, err := i.mediaReader(ctx, source)
 	if err != nil {
-		return err
+		return false, err
 	}
+	token, err := i.client.accessToken(ctx)
+	if err != nil {
+		return false, errors.Join(err, reader.Close())
+	}
+	if err := ctx.Err(); err != nil {
+		return false, errors.Join(err, reader.Close())
+	}
+
+	// 2. 启动 multipart 写入和 QQ 消息请求，媒体流错误随请求返回。
 	input, output := io.Pipe()
 	form := multipart.NewWriter(output)
 	done := make(chan error, 1)
@@ -358,12 +425,14 @@ func (i *instance) sendImage(ctx context.Context, path string, fields map[string
 		_ = output.CloseWithError(writeErr)
 		done <- writeErr
 	}()
-	requestErr := i.client.upload(ctx, http.MethodPost, path, form.FormDataContentType(), input, out)
+	requestErr := i.client.request(ctx, http.MethodPost, i.client.baseURL+path, token, form.FormDataContentType(), input, out)
+
+	// 3. 结束请求后取消媒体读取，等待写协程退出并保留所有错误。
 	cancel() // 平台提前回应时打断源读取，再等待生产协程结束。
 	closeErr := reader.Close()
 	_ = input.CloseWithError(requestErr) // 平台提前拒绝时解除写协程的阻塞。
 	writeErr := <-done
-	return errors.Join(requestErr, writeErr, closeErr)
+	return true, errors.Join(requestErr, writeErr, closeErr)
 }
 
 func plan(chain message.Chain, to, instanceID, scene string) ([]sendPart, *errcode.Error) {
@@ -500,13 +569,4 @@ func renderKeyboard(segment message.ButtonsSegment) (map[string]any, *errcode.Er
 		rows = append(rows, map[string]any{"buttons": buttons})
 	}
 	return map[string]any{"content": map[string]any{"rows": rows}}, nil
-}
-
-func hasAccepted(result *message.SendResult) bool {
-	for _, part := range result.PartResults {
-		if part.Status == message.PartAccepted {
-			return true
-		}
-	}
-	return false
 }

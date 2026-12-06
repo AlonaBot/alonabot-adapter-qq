@@ -21,7 +21,7 @@ alonabot test .
 
 ## 代码入口
 
-- `qq.go`：公开 `New() adapter.Adapter`，保持组件资源入口身份。
+- `qq.go`：公开 `New() adapter.Adapter[*Instance]`，保持组件资源入口身份。
 - `internal/qq/`：账号和生命周期、HTTP 客户端、Webhook/WebSocket、事件、媒体与发送计划。
 - `cmd/alonabot-adapter-qq/`：调用 `sdk.RunAdapter`。
 - `adapter_config_schema.json`、`plugin.yaml`：账号配置与组件身份；SDK 构建 overlay 嵌入这些源资源。
