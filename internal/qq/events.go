@@ -186,8 +186,10 @@ func (i *instance) saveSequence(ctx context.Context, sequence *int64) error {
 	return nil
 }
 
+// convert 将 QQ 消息或按钮事件转换为 Core 入站事件和被动回复上下文；忽略不支持的事件。
 func (i *instance) convert(p payload, raw []byte) (*message.Event, *replyContext, error) {
-	event := &message.Event{Source: message.SourceAdapter, AdapterID: adapterID, AdapterInstanceID: i.id, AccountID: i.account.ID, SourceEventID: p.ID, PlatformPayload: raw, Capabilities: capabilities()}
+	// 1. 识别 QQ 事件类型和目标会话，非消息及按钮事件无需交付。
+	event := &message.Event{Source: message.SourceAdapter, AdapterID: adapterID, AdapterInstanceID: i.id, AccountID: i.account.ID, SourceEventID: p.ID, PlatformPayload: raw}
 	if p.Event == "INTERACTION_CREATE" {
 		return i.convertInteraction(p, event)
 	}
@@ -208,6 +210,8 @@ func (i *instance) convert(p payload, raw []byte) (*message.Event, *replyContext
 	default:
 		return nil, nil, nil
 	}
+
+	// 2. 解析消息并确定目标和发送者，缺失平台身份时返回错误。
 	var incoming incomingMessage
 	if err := json.Unmarshal(p.Body, &incoming); err != nil {
 		return nil, nil, fmt.Errorf("decode QQ %s: %w", p.Event, err)
@@ -245,6 +249,8 @@ func (i *instance) convert(p payload, raw []byte) (*message.Event, *replyContext
 			}
 		}
 	}
+
+	// 3. 将正文、引用与附件转换为消息链，生成相同会话的回复上下文。
 	chain := parseMentions(text)
 	if incoming.Reference != nil && incoming.Reference.ID != "" {
 		chain = append(chain, message.Quote(message.Ref(event.Session, incoming.Reference.ID, i.id)))
