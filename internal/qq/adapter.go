@@ -21,6 +21,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/component"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
+	"github.com/AlonaBot/AlonaBot/sdk/web"
 )
 
 const adapterID = "qq"
@@ -83,11 +84,14 @@ func (a *Adapter) Registry() *adapter.Registry[*Instance] {
 		Support(message.StandardFile.Key(), media)
 }
 
-// HTTP 登记由 SDK 托管且由 QQ 签名认证的公开回调入口。
-func (a *Adapter) HTTP() []adapter.HTTPRoute {
-	return []adapter.HTTPRoute{
-		{Method: http.MethodPost, Path: "/webhook/", Auth: adapter.AuthPlatformToken, Handler: http.HandlerFunc(a.webhook)},
-	}
+// RegisterHTTP 为当前 Session 登记由 QQ 签名认证的公开回调入口。
+func (a *Adapter) RegisterHTTP(routes web.Registrar) {
+	web.Register(routes, web.Route{
+		Method:  http.MethodPost,
+		Path:    webhookPath,
+		Auth:    web.AuthPlatformToken,
+		Handler: http.HandlerFunc(a.webhook),
+	})
 }
 
 // Start 校验凭证、验证账号并建立所选接收链路。

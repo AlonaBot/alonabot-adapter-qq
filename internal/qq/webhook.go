@@ -13,9 +13,11 @@ import (
 	"time"
 )
 
+const webhookPath = "/webhook/"
+
 func (a *Adapter) webhook(w http.ResponseWriter, r *http.Request) {
 	a.mu.RLock()
-	i := a.instances[strings.TrimPrefix(r.URL.Path, "/webhook/")]
+	i := a.instances[strings.TrimPrefix(r.URL.Path, webhookPath)]
 	a.mu.RUnlock()
 	if i == nil || i.config.Mode != "webhook" {
 		http.Error(w, "QQ webhook instance is unavailable", http.StatusNotFound)
