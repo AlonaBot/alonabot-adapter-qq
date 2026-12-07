@@ -61,11 +61,15 @@ Set `mode` to `websocket`. The Adapter obtains the gateway, authenticates, follo
 | Voice, video, files | Receive/send | Receive attachments provided by QQ; sending returns `UNSUPPORTED` |
 | Callback and URL buttons | Send with Markdown | Send with Markdown; DM keyboard follows QQ's parameter inheritance and awaits live confirmation |
 
-Session strings are `qq:group:<group_openid>`, `qq:c2c:<user_openid>`, `qq:channel:<channel_id>` and `qq:dm:<dm_guild_id>`. Plugins normally use the event's default session. Treat QQ OpenIDs as scoped to their application and scene.
+Session IDs use `instance:type:chatID`. For an instance named `main`, use `main:group:<group_openid>`, `main:private:<user_openid>`, `main:channel:<channel_id>` and `main:private:dm:<dm_guild_id>` for groups, C2C chats, channels and channel DMs, respectively. When migrating saved targets like `qq:c2c:<user_openid>` or `qq:dm:<dm_guild_id>`, use the original bot's configured instance name. Message references change from `sid/messageID@instance` to `sid/messageID`. Build them with `message.Ref(sid, messageID)`.
+
+Use `c.Session()` for the current chat and an instance-qualified SID to send to a different chat. C2C requires the application's `user_openid`. A group message's `member_openid` may be different.
 
 Text/media retain their original order; adjacent text in the same format is merged. Buttons attach to the final Markdown message. Plain text with buttons is escaped into QQ Markdown. Final media content with buttons returns `UNSUPPORTED` before contacting QQ. A logical send may contain several physical sends; failures preserve confirmed IDs and partial results. Platform rejection, quotas and unknown outcomes are returned without automatic send retries.
 
-Without an explicit reference, sends use the session's latest incoming message/button context for passive replies. After QQ's five-minute reply window, sends are proactive. Explicit incoming-message references use their own context. Each send durably allocates `msg_seq`; proactive sends require QQ authorization and quota.
+Core's `c.Reply` applies the administrator's reply settings. Use `c.Send(chain, send.Options{ReplyConfig: true})` to apply those settings when sending a chain. QQ's passive delivery follows its own rules. With no explicit reference it uses the session's latest incoming message or button click. A reference to an incoming message uses that message's context. Sends become proactive after QQ's five-minute reply window. Each passive send durably allocates a `msg_seq`. Proactive sends require QQ authorization and quota.
+
+Use `message.Text(text)` for plain text and `message.Markdown(content)` for Markdown. Replace uses of `TextSegment.Format` with the corresponding constructor when upgrading.
 
 ## Media
 
@@ -82,8 +86,8 @@ type Selection struct {
 }
 
 // Register in the plugin constructor; p is *sdk.Plugin.
-action := button.Define[Selection]("select")
-button.On(p, action).Handle(func(c *sdk.EventContext, selected Selection) error {
+action := button.Button[Selection]("select")
+p.OnButton(action).Handle(func(c *sdk.ButtonContext, selected Selection) error {
     // Handle selected.Item here; return errors to Core.
     return nil
 })
@@ -95,14 +99,16 @@ _, err := c.Send(message.Chain{
         action.Button(c.T("selection_confirm"), Selection{Item: "example"}),
         message.URLButton(c.T("selection_docs"), "https://alonabot.github.io/"),
     }),
-})
+}, send.Options{ReplyConfig: true})
 ```
 
-Import `sdk`, `sdk/button` and `sdk/message`. A keyboard supports five rows, five buttons per row and ten Unicode characters per label; excess input returns an error without truncation. Core validates tokens, schemas, targets and each click's permissions. The Adapter renders QQ buttons, preserves the clicking user's identity and acknowledges interactions. QQ acknowledgement ends client waiting; the plugin sends the application result separately.
+Import `sdk`, `sdk/button`, `sdk/message` and `sdk/send`. A keyboard supports five rows, five buttons per row and ten Unicode characters per label; excess input returns an error without truncation. Core validates tokens, schemas, targets and each click's permissions. The Adapter renders QQ buttons, preserves the clicking user's identity and acknowledges interactions. QQ acknowledgement ends client waiting; the plugin sends the application result separately.
 
 ## Receive state and validation
 
 Deduplication records, reply contexts and message sequences reside in the managed component data directory and survive restarts. The event journal is written after Core admission; a crash between these commits can cause another delivery. QQ publishes no definite replay window, so this version retains records until component data cleanup; disk usage grows with event volume.
+
+Keep the component data directory when upgrading to Core 0.6. The Adapter migrates stored reply contexts and channel DM button bindings on first read using the instance and QQ application that own the record. It saves the new record and retains the original files and deduplication keys. Core migrates the session records in its own database separately.
 
 Automated verification uses local QQ simulators and real Core/SDK. Live QQ accounts, permissions, moderation, channel DM keyboards and WebSocket availability require later platform testing.
 

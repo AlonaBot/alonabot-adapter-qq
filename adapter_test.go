@@ -82,8 +82,8 @@ import (
  "github.com/AlonaBot/AlonaBot/sdk/media"
  "github.com/AlonaBot/AlonaBot/sdk"
  "github.com/AlonaBot/AlonaBot/sdk/button"
- "github.com/AlonaBot/AlonaBot/sdk/event"
  "github.com/AlonaBot/AlonaBot/sdk/message"
+ "github.com/AlonaBot/AlonaBot/sdk/send"
 )
 // Failures 将 SDK Handler 的失败送回集成验收主循环。
 var Failures=make(chan error,8)
@@ -92,23 +92,23 @@ type Value struct { Text string ` + "`json:\"text\"`" + ` }
 // New 创建真实 SDK 插件，回复 Markdown 与一个带类型值的按钮。
 func New() *sdk.Plugin {
  p:=sdk.NewPlugin()
- action:=button.Define[Value]("choose")
- p.On(event.MessageCreated).Handle(func(c *sdk.EventContext) (handlerErr error) {
+ action:=button.Button[Value]("choose")
+ reply:=send.Options{ReplyConfig:true}
+ p.OnMessage().Handle(func(c *sdk.MessageContext) (handlerErr error) {
   defer func(){if handlerErr!=nil {Failures<-handlerErr}}()
-  if c.Text()=="inline" {_,err:=c.Send(message.Image(message.MediaSource{InlineBase64:"UVEtbWVkaWE="}));return err}
-  if c.Text()=="upload" {ref,err:=media.Upload(c,bytes.NewReader([]byte("QQ-media")),"image/png");if err!=nil{return err};_,err=c.Send(message.Image(ref.Source()));return err}
+  if c.Text()=="inline" {_,err:=c.Send(message.Image(message.MediaSource{InlineBase64:"UVEtbWVkaWE="}),reply);return err}
+  if c.Text()=="upload" {ref,err:=media.Upload(c,bytes.NewReader([]byte("QQ-media")),"image/png");if err!=nil{return err};_,err=c.Send(message.Image(ref.Source()),reply);return err}
   for _,segment:=range c.Event().Message.Chain {
    switch segment.(type) {case message.ImageSegment,message.VideoSegment,message.VoiceSegment,message.FileSegment:
-    _,err:=c.Send(message.Chain{segment});return err
+    _,err:=c.Send(message.Chain{segment},reply);return err
    }
   }
-  _,err:=c.Send(message.Chain{message.Markdown("choose"),message.Buttons([]message.Button{action.Button("确认",Value{Text:"selected"}),message.URLButton("文档","https://example.com")})})
+  _,err:=c.Send(message.Chain{message.Markdown("choose"),message.Buttons([]message.Button{action.Button("确认",Value{Text:"selected"}),message.URLButton("文档","https://example.com")})},reply)
   return err
  })
- button.On(p,action).Handle(func(c *sdk.EventContext,v Value) (handlerErr error) {
+ p.OnButton(action).Handle(func(c *sdk.ButtonContext,v Value) (handlerErr error) {
   defer func(){if handlerErr!=nil {Failures<-handlerErr}}()
-  _,err:=c.Send(message.Text(v.Text+":"+c.Event().Actor.ExternalUserID))
-  return err
+  return c.Reply(v.Text+":"+c.Event().Actor.ExternalUserID)
  })
  return p
 }

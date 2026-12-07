@@ -45,11 +45,11 @@ func pathID(id string) string { return url.PathEscape(id) }
 
 func messagePath(scene, id string) string {
 	switch scene {
-	case "group":
+	case sceneGroup:
 		return "/v2/groups/" + pathID(id) + "/messages"
-	case "c2c":
+	case sceneC2C:
 		return "/v2/users/" + pathID(id) + "/messages"
-	case "channel":
+	case sceneChannel:
 		return "/channels/" + pathID(id) + "/messages"
 	default:
 		return "/dms/" + pathID(id) + "/messages"
@@ -89,17 +89,17 @@ func (i *instance) SendFile(ctx context.Context, to string, segment message.File
 // SendChain 在首个平台请求前生成有序发送计划，逐项保留成功、拒绝或结果未知。
 func (i *instance) SendChain(ctx context.Context, to string, chain message.Chain) (*message.SendResult, *errcode.Error) {
 	// 1. 在调用 QQ 平台前解析目标、编译整链并建立实例操作。
-	result := &message.SendResult{Session: to, AdapterInstanceID: i.id, Status: message.SendRejected}
+	result := &message.SendResult{Session: to, Status: message.SendRejected}
 	ctx, finish, err := i.operation(ctx)
 	if err != nil {
 		return result, errcode.FailedPrecondition.New(err.Error())
 	}
 	defer finish()
-	scene, id, err := parseTarget(to)
+	scene, id, err := i.parseTarget(to)
 	if err != nil {
 		return result, errcode.InvalidArgument.New(err.Error())
 	}
-	parts, safe := plan(chain, to, i.id, scene)
+	parts, safe := plan(chain, to, scene)
 	if safe != nil {
 		return result, safe
 	}
@@ -114,19 +114,19 @@ func (i *instance) SendChain(ctx context.Context, to string, chain message.Chain
 	i.sendMu.Lock()
 	defer i.sendMu.Unlock()
 	var latest replyContext
-	if err := i.readState("reply", to, &latest); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := i.readSessionState(replyState, to, previousSessionKey(scene, id), &latest, &latest.Session); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return result, errcode.Internal.New(err.Error())
 	}
 	reply := latest
 	if parts[0].reference != "" {
-		if err := i.readState("message", parts[0].reference, &reply); err != nil {
+		reply = replyContext{}
+		if err := i.readSessionState(messageState, parts[0].reference, parts[0].reference, &reply, &reply.Session); err != nil {
 			if !errors.Is(err, os.ErrNotExist) {
 				return result, errcode.Internal.New(err.Error())
 			}
-			if scene == "group" || scene == "c2c" {
+			if scene == sceneGroup || scene == sceneC2C {
 				return result, errcode.FailedPrecondition.New("QQ reply requires a known incoming message")
 			}
-			reply = replyContext{}
 		}
 	}
 	if reply.Session != "" && reply.Session != to {
@@ -146,7 +146,7 @@ func (i *instance) SendChain(ctx context.Context, to string, chain message.Chain
 		if part.media == nil {
 			continue
 		}
-		if (scene == "channel" || scene == "dm") && part.media.HTTPSURL == "" {
+		if (scene == sceneChannel || scene == sceneDM) && part.media.HTTPSURL == "" {
 			continue
 		}
 		if part.media.InlineBase64 != "" {
@@ -177,7 +177,7 @@ func (i *instance) SendChain(ctx context.Context, to string, chain message.Chain
 	}
 
 	// 4. 顺序执行物理操作，首次失败或取消后将剩余操作标为未尝试。
-	receipts := adapter.NewReceipt(to, i.id)
+	receipts := adapter.NewReceipt(to)
 	var acceptedAt time.Time
 	var firstError *errcode.Error
 	for index, part := range parts {
@@ -194,7 +194,7 @@ func (i *instance) SendChain(ctx context.Context, to string, chain message.Chain
 		}
 
 		body := map[string]any{}
-		if scene == "group" || scene == "c2c" {
+		if scene == sceneGroup || scene == sceneC2C {
 			body["msg_type"] = 0
 		}
 		if part.markdown {
@@ -206,7 +206,7 @@ func (i *instance) SendChain(ctx context.Context, to string, chain message.Chain
 		if part.keyboard != nil {
 			body["keyboard"] = part.keyboard
 		}
-		if index == 0 && part.reference != "" && (scene == "channel" || scene == "dm") {
+		if index == 0 && part.reference != "" && (scene == sceneChannel || scene == sceneDM) {
 			body["message_reference"] = map[string]any{"message_id": part.reference, "ignore_get_message_error": false}
 		}
 		if reply.MessageID != "" {
@@ -220,10 +220,10 @@ func (i *instance) SendChain(ctx context.Context, to string, chain message.Chain
 			body["msg_seq"] = reply.Sequence
 			err = nil
 			if updateLatest {
-				err = i.writeState("reply", to, reply)
+				err = i.writeState(sidState+replyState, to, reply)
 			}
 			if err == nil && reply.MessageID != "" {
-				err = i.writeState("message", reply.MessageID, reply)
+				err = i.writeState(sidState+messageState, reply.MessageID, reply)
 			}
 			if err != nil {
 				firstError = errcode.Internal.New(err.Error())
@@ -239,7 +239,7 @@ func (i *instance) SendChain(ctx context.Context, to string, chain message.Chain
 		var sendErr error
 		attempted := false
 		if part.media != nil {
-			if scene == "group" || scene == "c2c" {
+			if scene == sceneGroup || scene == sceneC2C {
 				var uploaded struct {
 					FileInfo string `json:"file_info"`
 				}
@@ -274,7 +274,7 @@ func (i *instance) SendChain(ctx context.Context, to string, chain message.Chain
 			sendErr = ctx.Err()
 		}
 		if sendErr == nil {
-			if part.media != nil && (scene == "channel" || scene == "dm") && urls[index] == "" {
+			if part.media != nil && (scene == sceneChannel || scene == sceneDM) && urls[index] == "" {
 				attempted, sendErr = i.sendImage(ctx, messagePath(scene, id), body, *part.media, &sent)
 			} else {
 				attempted = true
@@ -292,7 +292,7 @@ func (i *instance) SendChain(ctx context.Context, to string, chain message.Chain
 			}
 			acceptedAt = time.Now()
 			if part.keyboard != nil && sent.ID != "" {
-				if err := i.writeState("keyboard", sent.ID, to); err != nil {
+				if err := i.writeState(sidState+keyboardState, sent.ID, to); err != nil {
 					firstError = errcode.Internal.New(err.Error())
 					receipt.Error = firstError
 				}
@@ -435,7 +435,7 @@ func (i *instance) sendImage(ctx context.Context, path string, fields map[string
 	return true, errors.Join(requestErr, writeErr, closeErr)
 }
 
-func plan(chain message.Chain, to, instanceID, scene string) ([]sendPart, *errcode.Error) {
+func plan(chain message.Chain, to, scene string) ([]sendPart, *errcode.Error) {
 	var parts []sendPart
 	var reference string
 	var referenceIndex uint32
@@ -445,7 +445,7 @@ func plan(chain message.Chain, to, instanceID, scene string) ([]sendPart, *errco
 		part := sendPart{indexes: []uint32{uint32(index)}}
 		switch s := segment.(type) {
 		case message.TextSegment:
-			part.text, part.markdown = s.Text, s.Format == message.FormatMarkdown
+			part.text = s.Text
 			if len(s.Entities) > 0 {
 				var err error
 				part.text, err = renderText(s)
@@ -483,9 +483,12 @@ func plan(chain message.Chain, to, instanceID, scene string) ([]sendPart, *errco
 			if reference != "" {
 				return nil, errcode.InvalidArgument.New("QQ supports one reference per message")
 			}
-			session, id, instance, err := message.ParseRef(s.Ref)
-			if err != nil || session != to || (instance != "" && instance != instanceID) {
-				return nil, errcode.InvalidArgument.New("QQ reference must belong to the same session and instance")
+			session, id, err := message.ParseRef(s.Ref)
+			if err != nil {
+				return nil, errcode.InvalidArgument.New(err.Error())
+			}
+			if session != to {
+				return nil, errcode.InvalidArgument.New("QQ reference must belong to the same session")
 			}
 			reference, referenceIndex = id, uint32(index)
 			continue
@@ -503,7 +506,7 @@ func plan(chain message.Chain, to, instanceID, scene string) ([]sendPart, *errco
 		default:
 			return nil, errcode.Unsupported.Errorf("QQ segment %T is not supported", segment)
 		}
-		if part.media != nil && (scene == "channel" || scene == "dm") && part.fileType != 1 {
+		if part.media != nil && (scene == sceneChannel || scene == sceneDM) && part.fileType != 1 {
 			return nil, errcode.Unsupported.New("QQ channel and channel DM endpoints support image attachments only")
 		}
 		if part.media == nil && part.text == "" {

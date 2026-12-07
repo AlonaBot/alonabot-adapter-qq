@@ -14,7 +14,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 
 	"github.com/AlonaBot/AlonaBot/sdk/adapter"
@@ -86,7 +85,7 @@ func (a *Adapter) Registry() *adapter.Registry[*Instance] {
 
 // RegisterHTTP 为当前 Session 登记由 QQ 签名认证的公开回调入口。
 func (a *Adapter) RegisterHTTP(routes web.Registrar) {
-	web.Register(routes, web.Route{
+	routes.HTTP(web.Route{
 		Method:  http.MethodPost,
 		Path:    webhookPath,
 		Auth:    web.AuthPlatformToken,
@@ -274,25 +273,4 @@ func (i *instance) readState(prefix, key string, out any) error {
 		return err
 	}
 	return json.Unmarshal(encoded, out)
-}
-
-func targetSession(scene, id string) string { return message.SID(adapterID, scene+":"+id, "") }
-
-func parseTarget(to string) (scene, id string, err error) {
-	platform, chat, thread, err := message.ParseSID(to)
-	if err != nil {
-		return "", "", err
-	}
-	if platform != adapterID || thread != "" {
-		return "", "", errors.New("invalid QQ target")
-	}
-	scene, id, ok := strings.Cut(chat, ":")
-	if !ok || id == "" {
-		return "", "", errors.New("QQ target requires a scene and platform id")
-	}
-	switch scene {
-	case "group", "c2c", "channel", "dm":
-		return scene, id, nil
-	}
-	return "", "", errors.New("unknown QQ target scene")
 }
