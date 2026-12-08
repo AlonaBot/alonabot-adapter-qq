@@ -61,11 +61,15 @@ https://YOUR_DOMAIN/plugins/alonabot-adapter-qq/webhook/main
 | 语音、视频、文件 | 收发 | 接收平台下发的附件；发送返回 `UNSUPPORTED` |
 | 回调与 URL 按钮 | 随 Markdown 发送 | 随 Markdown 发送；私信 keyboard 依官方参数继承条款实现，待真实账号确认 |
 
-会话字符串采用 `qq:group:<group_openid>`、`qq:c2c:<user_openid>`、`qq:channel:<channel_id>`、`qq:dm:<dm_guild_id>`；插件通常直接使用事件的默认会话。QQ OpenID 仅在其平台场景与应用范围内使用。
+会话字符串采用 `实例:类型:会话ID`。实例名为 `main` 时，群、C2C、频道和频道私信分别使用 `main:group:<group_openid>`、`main:private:<user_openid>`、`main:channel:<channel_id>` 和 `main:private:dm:<dm_guild_id>`。原先使用 `qq:c2c:<user_openid>` 或 `qq:dm:<dm_guild_id>` 作为保存目标的插件，应按原配置的机器人实例换算。消息引用从 `sid/消息ID@实例` 改为 `sid/消息ID`，用 `message.Ref(sid, messageID)` 生成。
+
+当前会话可直接使用 `c.Session()`。跨会话发送时使用带实例的 SID。C2C 私聊需要该应用的 `user_openid`，群消息中的 `member_openid` 可能不同。
 
 文本与媒体按原顺序发送，连续同格式文本合并。按钮附在最后一条 Markdown 上；普通文本随按钮转换为 QQ Markdown；最后一条为媒体时，在调用 QQ 前返回 `UNSUPPORTED`。一条逻辑消息可包含多个物理发送；后续失败保留已确认消息 ID 与部分成功回执。平台拒绝、限频和结果未知直接返回，发送不自动重试。
 
-未显式引用时，实例使用该会话最近一次收到的消息/按钮事件进行被动回复；超过 QQ 的五分钟回复窗口后使用主动发送。显式引用的入站消息使用它自己的回复上下文。每次发送持久分配 `msg_seq`；主动发送受账号授权和 QQ 配额约束。
+Core 的 `c.Reply` 使用管理员的回复配置。需要在发送消息链时沿用该配置，调用 `c.Send(chain, send.Options{ReplyConfig: true})`。QQ 被动发送独立遵循平台规则：无显式引用时，使用该会话最近收到的消息或按钮事件；显式引用的入站消息使用自己的回复上下文。超过 QQ 的五分钟回复窗口后使用主动发送。每次被动发送持久分配 `msg_seq`；主动发送受账号授权和 QQ 配额约束。
+
+普通文本用 `message.Text(text)`，Markdown 用 `message.Markdown(content)`。升级时将原先带 `TextSegment.Format` 的写法替换为相应构造函数。
 
 ## 媒体
 
@@ -82,8 +86,8 @@ type Selection struct {
 }
 
 // 在插件构造函数中登记；p 为 *sdk.Plugin。
-action := button.Define[Selection]("select")
-button.On(p, action).Handle(func(c *sdk.EventContext, selected Selection) error {
+action := button.Button[Selection]("select")
+p.OnButton(action).Handle(func(c *sdk.ButtonContext, selected Selection) error {
     // 在这里处理 selected.Item；错误返回给 Core。
     return nil
 })
@@ -95,14 +99,16 @@ _, err := c.Send(message.Chain{
         action.Button(c.T("selection_confirm"), Selection{Item: "example"}),
         message.URLButton(c.T("selection_docs"), "https://alonabot.github.io/"),
     }),
-})
+}, send.Options{ReplyConfig: true})
 ```
 
-导入 `sdk`、`sdk/button`、`sdk/message`。按钮最多五行，每行五个，标签最多十个 Unicode 字符；超限返回错误并保留原输入。Core 负责 token、Schema、目标和每次点击的权限验证；适配器负责 QQ 渲染、点击者身份和互动确认。QQ 协议确认只结束客户端等待，业务结果由插件后续回复提供。
+导入 `sdk`、`sdk/button`、`sdk/message`、`sdk/send`。按钮最多五行，每行五个，标签最多十个 Unicode 字符；超限返回错误并保留原输入。Core 负责 token、Schema、目标和每次点击的权限验证；适配器负责 QQ 渲染、点击者身份和互动确认。QQ 协议确认只结束客户端等待，业务结果由插件后续回复提供。
 
 ## 接收状态与验证范围
 
 事件 ID 去重记录、回复上下文和消息序号存放在组件受管数据目录，跨重启保留。去重日志写入发生在 Core 接纳后；进程在两个提交点之间崩溃时，事件可能再次交付。QQ 未公开确定的重放窗口，本版本保留记录至组件数据清理，磁盘占用随事件量增长。
+
+升级到 Core 0.6 时保留组件数据目录。适配器首次读取旧回复或私信按钮关联记录时，按记录所在的实例和 QQ 应用转换会话并保存新记录，原文件与事件去重键保留。Core 单独迁移其状态库中的会话记录。
 
 自动化验收使用本地 QQ 模拟端与真实 Core/SDK。真实 QQ 账号、权限、审核、频道私信按钮及 WebSocket 可用性留待平台联调。
 

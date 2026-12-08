@@ -117,16 +117,7 @@ func (i *instance) dispatch(ctx context.Context, p payload, raw []byte) error {
 	if event == nil {
 		return i.saveSequence(ctx, p.Sequence)
 	}
-	key := p.ID
-	if key == "" {
-		switch body := event.Payload.(type) {
-		case *message.CreatedPayload:
-			key = p.Event + ":" + event.Session + ":" + body.PlatformMessageID
-		case *message.ButtonClickedPayload:
-			key = p.Event + ":" + body.CallbackQueryID
-		}
-		event.SourceEventID = key
-	}
+	key := event.SourceEventID
 	if _, err := os.Stat(i.statePath("event", key)); err == nil {
 		return i.saveSequence(ctx, p.Sequence)
 	} else if !errors.Is(err, os.ErrNotExist) {
@@ -144,9 +135,9 @@ func (i *instance) dispatch(ctx context.Context, p payload, raw []byte) error {
 		// 先保存回复上下文，Core 在 Deliver 返回前即可调度自动回复。
 		if reply != nil {
 			i.sendMu.Lock()
-			err = i.writeState("reply", event.Session, reply)
+			err = i.writeState(sidState+replyState, event.Session, reply)
 			if err == nil && reply.MessageID != "" {
-				err = i.writeState("message", reply.MessageID, reply)
+				err = i.writeState(sidState+messageState, reply.MessageID, reply)
 			}
 			i.sendMu.Unlock()
 			if err != nil {
@@ -155,7 +146,7 @@ func (i *instance) dispatch(ctx context.Context, p payload, raw []byte) error {
 		}
 		if event.Type == "button.clicked" {
 			callback := event.Payload.(*message.ButtonClickedPayload)
-			if err := i.client.call(ctx, http.MethodPut, "/interactions/"+pathID(callback.CallbackQueryID), map[string]int{"code": 0}, nil); err != nil {
+			if err := i.client.call(ctx, http.MethodPut, "/interactions/"+pathID(callback.CallbackID), map[string]int{"code": 0}, nil); err != nil {
 				slog.Warn("QQ button callback acknowledgement failed", "instance_id", i.id, "error", i.client.safe(err))
 			}
 		}
@@ -196,17 +187,13 @@ func (i *instance) convert(p payload, raw []byte) (*message.Event, *replyContext
 	var scene string
 	switch p.Event {
 	case "GROUP_AT_MESSAGE_CREATE", "GROUP_MESSAGE_CREATE":
-		scene = "group"
-		event.ChatType = message.ChatGroup
+		scene = sceneGroup
 	case "C2C_MESSAGE_CREATE":
-		scene = "c2c"
-		event.ChatType = message.ChatPrivate
+		scene = sceneC2C
 	case "AT_MESSAGE_CREATE", "MESSAGE_CREATE":
-		scene = "channel"
-		event.ChatType = message.ChatChannel
+		scene = sceneChannel
 	case "DIRECT_MESSAGE_CREATE":
-		scene = "dm"
-		event.ChatType = message.ChatPrivate
+		scene = sceneDM
 	default:
 		return nil, nil, nil
 	}
@@ -218,22 +205,29 @@ func (i *instance) convert(p payload, raw []byte) (*message.Event, *replyContext
 	}
 	id, user := incoming.ChannelID, incoming.Author.ID
 	switch scene {
-	case "group":
+	case sceneGroup:
 		id, user = incoming.GroupOpenID, incoming.Author.MemberOpenID
-	case "c2c":
+	case sceneC2C:
 		id, user = incoming.Author.UserOpenID, incoming.Author.UserOpenID
-	case "dm":
+	case sceneDM:
 		id = incoming.GuildID
 	}
 	if id == "" || user == "" || incoming.ID == "" || incoming.Timestamp.IsZero() {
 		return nil, nil, fmt.Errorf("QQ %s has no target, author, message id or timestamp", p.Event)
 	}
+	if scene == sceneC2C && strings.HasPrefix(id, dmPrefix) {
+		return nil, nil, errors.New("QQ C2C target uses the reserved channel DM prefix")
+	}
 	event.Type = "message.created"
-	event.Session = targetSession(scene, id)
+	event.Session, event.ChatType = i.targetSession(scene, id)
+	if event.SourceEventID == "" {
+		// 去重键跨升级保持一致，避免重放旧消息时再次执行插件。
+		event.SourceEventID = p.Event + ":" + previousSessionKey(scene, id) + ":" + incoming.ID
+	}
 	event.OccurredAt = incoming.Timestamp
 	event.Actor = &message.Actor{ExternalUserID: user, AdapterInstanceID: i.id, DisplayName: incoming.Author.Username}
 	text := incoming.Content
-	toMe := scene == "c2c" || scene == "dm" || p.Event == "GROUP_AT_MESSAGE_CREATE" || p.Event == "AT_MESSAGE_CREATE"
+	toMe := scene == sceneC2C || scene == sceneDM || p.Event == "GROUP_AT_MESSAGE_CREATE" || p.Event == "AT_MESSAGE_CREATE"
 	for _, mention := range incoming.Mentions {
 		if mention.ID == i.account.ID {
 			toMe = true
@@ -253,7 +247,7 @@ func (i *instance) convert(p payload, raw []byte) (*message.Event, *replyContext
 	// 3. 将正文、引用与附件转换为消息链，生成相同会话的回复上下文。
 	chain := parseMentions(text)
 	if incoming.Reference != nil && incoming.Reference.ID != "" {
-		chain = append(chain, message.Quote(message.Ref(event.Session, incoming.Reference.ID, i.id)))
+		chain = append(chain, message.Quote(message.Ref(event.Session, incoming.Reference.ID)))
 	}
 	for _, file := range incoming.Attachments {
 		source, err := i.incomingSource(file)
@@ -293,21 +287,21 @@ func (i *instance) convertInteraction(p payload, event *message.Event) (*message
 		case 0:
 			scene = "guild"
 		case 1:
-			scene = "group"
+			scene = sceneGroup
 		case 2:
-			scene = "c2c"
+			scene = sceneC2C
 		}
 	}
 	switch scene {
-	case "group":
+	case sceneGroup:
 		id, user = click.GroupOpenID, click.GroupMemberOpenID
-		event.ChatType = message.ChatGroup
-	case "c2c":
-		event.ChatType = message.ChatPrivate
+	case sceneC2C:
+		if strings.HasPrefix(id, dmPrefix) {
+			return nil, nil, errors.New("QQ C2C target uses the reserved channel DM prefix")
+		}
 	case "guild":
-		scene = "channel"
+		scene = sceneChannel
 		id, user = click.ChannelID, click.Body.Resolved.UserID
-		event.ChatType = message.ChatChannel
 	default:
 		return nil, nil, errors.New("QQ button interaction has an unknown scene")
 	}
@@ -318,30 +312,30 @@ func (i *instance) convertInteraction(p payload, event *message.Event) (*message
 	if click.Scene == "guild" && click.Body.Resolved.MessageID != "" {
 		var sentSession string
 		i.sendMu.Lock() // 平台可能在发送回执返回后立即推送点击，等待绑定落盘。
-		bindingErr := i.readState("keyboard", click.Body.Resolved.MessageID, &sentSession)
+		bindingErr := i.readSessionState(keyboardState, click.Body.Resolved.MessageID, click.Body.Resolved.MessageID, &sentSession, &sentSession)
 		i.sendMu.Unlock()
 		if err := bindingErr; err == nil {
-			sentScene, sentID, err := parseTarget(sentSession)
+			sentScene, sentID, err := i.parseTarget(sentSession)
 			if err != nil {
 				return nil, nil, err
 			}
-			if sentScene == "dm" {
+			if sentScene == sceneDM {
 				scene, id = sentScene, sentID
-				event.ChatType = message.ChatPrivate
 			}
 		} else if !errors.Is(err, os.ErrNotExist) {
 			return nil, nil, err
 		}
 	}
 	event.Type = "button.clicked"
-	event.Session = targetSession(scene, id)
+	event.Session, event.ChatType = i.targetSession(scene, id)
 	event.Actor = &message.Actor{ExternalUserID: user, AdapterInstanceID: i.id}
 	event.OccurredAt = click.Timestamp
-	event.Payload = &message.ButtonClickedPayload{Value: click.Body.Resolved.ButtonData, CallbackQueryID: click.ID, OriginPlatformMessageID: click.Body.Resolved.MessageID}
+	event.Payload = &message.ButtonClickedPayload{Value: click.Body.Resolved.ButtonData, CallbackID: click.ID, OriginPlatformMessageID: click.Body.Resolved.MessageID}
 	eventID := p.ID
 	if eventID == "" {
 		eventID = "INTERACTION_CREATE:" + click.ID
 	}
+	event.SourceEventID = eventID
 	return event, &replyContext{Session: event.Session, EventID: eventID, At: click.Timestamp}, nil
 }
 
