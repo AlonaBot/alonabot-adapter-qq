@@ -106,7 +106,7 @@ Automated verification uses local QQ simulators and real Core/SDK. Live account 
 
 ## Development
 
-The public entry point, `qq.go`, exports `New() adapter.Adapter[*Instance]`. Implementation lives in `internal/qq/`, and the process entry point calls `sdk.RunAdapter`. This project was created from the [AlonaBot component template](https://github.com/FlanChanXwO/alonabot-plugin-template).
+`qq.New()` supplies the adapter with its embedded project resources. To run it on its own, put `bot.json` in the working directory and use `go run ./cmd/alonabot-adapter-qq` from the repository root. The [standalone guide](docs/development.md#run-standalone) shows the account settings and how to send a message.
 
 - [Development and verification](docs/development.md) · [Contributing](CONTRIBUTING.md)
 - [Coding standards](docs/coding-standards.md) · [Packaging and releases](docs/releasing.md)

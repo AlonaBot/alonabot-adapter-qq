@@ -21,13 +21,50 @@ alonabot test .
 
 ## 代码入口
 
-- `qq.go`：公开 `New() adapter.Adapter[*Instance]`，保持组件资源入口身份。
+- `qq.go`：公开 `New() adapter.Adapter[*Instance]`，为普通 Go 构建与嵌入宿主提供内嵌的 `plugin.yaml`、`adapter_config_schema.json` 和 `assets/`。CLI 注入的资源优先。
 - `internal/qq/`：账号和生命周期、HTTP 客户端、Webhook/WebSocket、事件、媒体与发送计划。
-- `cmd/alonabot-adapter-qq/`：调用 `sdk.RunAdapter`。
-- `adapter_config_schema.json`、`plugin.yaml`：账号配置与组件身份；SDK 构建 overlay 嵌入这些源资源。
+- `cmd/alonabot-adapter-qq/`：通过 `adapter.NewBot(qq.New()).Run()` 独立运行一个 QQ 账号。
 - `adapter_test.go`：运行时生成隔离的库模式应用与探测插件，通过真实 Core/SDK、HTTP 代理和本地 QQ 模拟端验证两种接入、四类会话及按钮闭环。
 
 集成测试需要匹配 SDK 的 `alonabot` CLI，并使用临时数据目录，不访问真实 QQ。`*_local_test.go` 保留临时单元和故障验证，已被忽略；提交只保留跨组件集成测试。PR 写明提交的测试新增行数和本地测试结果。
+
+## 独立运行
+
+在工作目录保存 `bot.json`，填入 QQ 账号凭据和 HTTP 接口的访问令牌：
+
+```json
+{
+  "instance": "qq-main",
+  "config": {
+    "app_id": "<QQ AppID>",
+    "app_secret": "<QQ AppSecret>",
+    "mode": "webhook"
+  },
+  "listen": "127.0.0.1:8090",
+  "token": "<HTTP API token>"
+}
+```
+
+`bot.json` 包含凭据，仅在本地保存。Git 会忽略仓库根目录下的这份文件。
+
+在仓库根目录执行：
+
+```fish
+go run ./cmd/alonabot-adapter-qq
+```
+
+也可以用 `go build -o bin/alonabot-adapter-qq ./cmd/alonabot-adapter-qq` 构建可执行文件，再从存放 `bot.json` 的目录启动。程序打印收到的事件，将状态写入 `data/`，按 Ctrl-C 停止。
+
+使用 Webhook 时，将公网 HTTPS 的 `/webhook/qq-main` 转发给监听端口，并在 QQ 开放平台填写该回调路径。发送消息时，目标使用收到的事件中的会话 ID：
+
+```fish
+curl -X POST http://127.0.0.1:8090/send \
+    -H 'Authorization: Bearer <HTTP API token>' \
+    -H 'Content-Type: application/json' \
+    -d '{"to":"qq-main:private:<用户 ID>","text":"你好"}'
+```
+
+通过 `adapter.NewBot(qq.New()).Instance(...)` 在代码里配置账号，并用 `Run()` 接收 Webhook 时，必须调用 `Listen(address, token)` 开启 HTTP 监听。使用 `Start(ctx)` 时，由宿主的 HTTP 服务挂载 `bot.Handler(token)`。宿主也可以用 `embedded.New().Adapter(qq.New()).Instance(...).Start(ctx)` 将同一适配器交给 Core，再挂载 `core.Handler()`。
 
 ## 联调和交叉构建
 

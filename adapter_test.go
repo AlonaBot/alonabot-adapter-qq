@@ -79,19 +79,24 @@ const integrationPlugin = `// Package probe 登记集成验收使用的消息与
 package probe
 import (
  "bytes"
+ "embed"
  "github.com/AlonaBot/AlonaBot/sdk/media"
  "github.com/AlonaBot/AlonaBot/sdk"
  "github.com/AlonaBot/AlonaBot/sdk/button"
+ "github.com/AlonaBot/AlonaBot/sdk/component"
  "github.com/AlonaBot/AlonaBot/sdk/message"
  "github.com/AlonaBot/AlonaBot/sdk/send"
 )
+//go:embed plugin.yaml
+var projectFiles embed.FS
+
 // Failures 将 SDK Handler 的失败送回集成验收主循环。
 var Failures=make(chan error,8)
 // Value 保存按钮回调参数。
 type Value struct { Text string ` + "`json:\"text\"`" + ` }
 // New 创建真实 SDK 插件，回复 Markdown 与一个带类型值的按钮。
 func New() *sdk.Plugin {
- p:=sdk.NewPlugin()
+ p:=sdk.NewPlugin(component.FromFS(projectFiles))
  action:=button.Button[Value]("choose")
  reply:=send.Options{ReplyConfig:true}
  p.OnMessage().Handle(func(c *sdk.MessageContext) (handlerErr error) {
@@ -123,15 +128,13 @@ import (
  "encoding/json"
  "fmt"
  "io"
- "net"
  "net/http"
  "net/http/httptest"
  "os"
- "path/filepath"
  "strings"
  "sync"
  "time"
- alonabot "github.com/AlonaBot/AlonaBot/embedded"
+ "github.com/AlonaBot/AlonaBot/embedded"
  qq "github.com/AlonaBot/alonabot-adapter-qq"
  "github.com/coder/websocket"
  "qqintegration/probe"
@@ -198,14 +201,17 @@ func run(ctx context.Context,mode string){
  })
  platform:=httptest.NewServer(handler);defer platform.Close();endpoint=platform.URL
  old:=http.DefaultTransport;defer func(){http.DefaultTransport=old}()
- listener,err:=net.Listen("tcp","127.0.0.1:0");check(err);address:=listener.Addr().String();check(listener.Close());http.DefaultTransport=transport{endpoint,address,old}
+ host:=httptest.NewUnstartedServer(nil)
+ defer host.Close()
+ address:=host.Listener.Addr().String();http.DefaultTransport=transport{endpoint,address,old}
  directory,err:=os.MkdirTemp("","qq-real-core-");check(err);defer os.RemoveAll(directory)
- config:=map[string]any{"listen":address,"base_url":"https://core.qq.example","adapters":map[string]any{"qq":map[string]any{"instances":map[string]any{"test":map[string]any{"app_id":"123","app_secret":"secret","mode":mode}}}}}
- encoded,err:=json.Marshal(config);check(err);check(os.WriteFile(filepath.Join(directory,"core_config.json"),encoded,0600))
  lifetime,stop:=context.WithCancel(ctx)
- a:=qq.New()
- core,err:=alonabot.Start(lifetime,alonabot.DataDir(directory),alonabot.Adapter(a),alonabot.Plugin(probe.New()));check(err)
+ core,err:=embedded.New().DataDir(directory).BaseURL("https://core.qq.example").
+  Adapter(qq.New()).Instance(qq.AdapterID,"test",map[string]any{"app_id":"123","app_secret":"secret","mode":mode}).
+  Plugin(probe.New()).Start(lifetime);check(err)
  defer func(){stop();check(core.Wait())}()
+ host.Config.Handler=core.Handler()
+ host.Start()
  var connection *websocket.Conn
  if mode=="websocket" {select {case connection=<-gateway:case <-ctx.Done():panic(ctx.Err())}}
  // HTTP 测试通过真实 Core 代理进入 SDK 托管路由。

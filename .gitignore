@@ -19,5 +19,6 @@ tmp/
 .worktrees/
 go.work
 go.work.sum
+/bot.json
 .env
 *.env

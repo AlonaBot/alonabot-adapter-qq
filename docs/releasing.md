@@ -8,7 +8,7 @@ After [development verification](development.md), create a local package:
 alonabot pack . --target linux/amd64 --out bin
 ```
 
-The template release flow supports linux/amd64, linux/arm64, darwin/amd64, darwin/arm64 and windows/amd64. Archives contain the component declaration, executable, resources and `LICENSE`.
+The template release flow supports linux/amd64, linux/arm64, darwin/amd64, darwin/arm64 and windows/amd64. Archives contain the component declaration, executable, resources and `LICENSE`. The CLI generates the Core-managed executable's entry point from `qq.New()`. The command under `cmd/alonabot-adapter-qq/` serves standalone runs.
 
 ## Prepare a release
 
