@@ -21,13 +21,50 @@ The root [`.pre-commit-config.yaml`](../.pre-commit-config.yaml) runs `gofmt -w`
 
 ## Source entry points
 
-- `qq.go`: public `New() adapter.Adapter[*Instance]`, preserving the component resource identity.
+- `qq.go`: public `New() adapter.Adapter[*Instance]`. It embeds `plugin.yaml`, `adapter_config_schema.json` and `assets/` for ordinary Go builds and embedded hosts. CLI-injected resources take precedence.
 - `internal/qq/`: account lifecycle, HTTP client, Webhook/WebSocket, events, media and send planning.
-- `cmd/alonabot-adapter-qq/`: calls `sdk.RunAdapter`.
-- `adapter_config_schema.json`, `plugin.yaml`: account schema and identity, embedded by SDK build overlays.
+- `cmd/alonabot-adapter-qq/`: runs one QQ account with `adapter.NewBot(qq.New()).Run()`.
 - `adapter_test.go`: generates an isolated library-mode app and probe plugin at runtime, exercising real Core/SDK, the HTTP proxy and a local QQ simulator for both transports, four scenes and callback routing.
 
 The integration test requires the matching `alonabot` CLI, uses temporary data directories and never contacts real QQ. Ignored `*_local_test.go` files hold temporary unit/failure checks. Commit only cross-component integration tests; report committed test lines and local results in the PR.
+
+## Run standalone
+
+Save `bot.json` in the working directory and fill in your QQ account credentials and an HTTP API token:
+
+```json
+{
+  "instance": "qq-main",
+  "config": {
+    "app_id": "<QQ AppID>",
+    "app_secret": "<QQ AppSecret>",
+    "mode": "webhook"
+  },
+  "listen": "127.0.0.1:8090",
+  "token": "<HTTP API token>"
+}
+```
+
+Keep `bot.json` local because it contains credentials. Git ignores the file at the repository root.
+
+From the repository root, run:
+
+```fish
+go run ./cmd/alonabot-adapter-qq
+```
+
+You can also build the executable with `go build -o bin/alonabot-adapter-qq ./cmd/alonabot-adapter-qq` and run it from the directory containing `bot.json`. It prints received events, writes state under `data/` and stops on Ctrl-C.
+
+For Webhook, forward public HTTPS requests for `/webhook/qq-main` to the listener and use that path in the QQ developer console. To send a message, use the session ID from a received event:
+
+```fish
+curl -X POST http://127.0.0.1:8090/send \
+    -H 'Authorization: Bearer <HTTP API token>' \
+    -H 'Content-Type: application/json' \
+    -d '{"to":"qq-main:private:<user ID>","text":"Hello"}'
+```
+
+When you supply the account in code with `adapter.NewBot(qq.New()).Instance(...)` and use Webhook with `Run()`, call `Listen(address, token)` to open the HTTP listener. With `Start(ctx)`, mount `bot.Handler(token)` on the host's HTTP server instead. A host running Core can register the same adapter with `embedded.New().Adapter(qq.New()).Instance(...).Start(ctx)` and mount `core.Handler()`.
 
 ## Live testing and cross-compilation
 

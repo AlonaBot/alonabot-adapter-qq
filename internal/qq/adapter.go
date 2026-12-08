@@ -27,6 +27,7 @@ const adapterID = "qq"
 
 // Adapter 管理由 SDK 启停的账号索引；配置只保留在所属实例。
 type Adapter struct {
+	metadata  component.Metadata
 	mu        sync.RWMutex
 	instances map[string]*instance
 }
@@ -64,14 +65,16 @@ type instance struct {
 }
 
 // New 创建独立的 QQ Adapter。
-func New() *Adapter { return &Adapter{instances: make(map[string]*instance)} }
+func New(metadata component.Metadata) *Adapter {
+	return &Adapter{metadata: metadata, instances: make(map[string]*instance)}
+}
 
 // Registry 登记 QQ 的标准消息格式、媒体来源和附着格式。
 func (a *Adapter) Registry() *adapter.Registry[*Instance] {
 	media := adapter.FormatPolicy{Sources: []message.MediaSourceName{
 		message.SourceHTTPSURL, message.SourceMediaRef, message.SourceIncoming, message.SourceInlineBase64,
 	}}
-	return adapter.NewRegistry[*Instance](adapterID).
+	return adapter.NewRegistry[*Instance](adapterID, a.metadata).
 		Support(message.StandardMarkdown.Key(), adapter.FormatPolicy{}).
 		Support(message.StandardQuote.Key(), adapter.FormatPolicy{}).
 		Support(message.StandardButtons.Key(), adapter.FormatPolicy{
@@ -85,12 +88,9 @@ func (a *Adapter) Registry() *adapter.Registry[*Instance] {
 
 // RegisterHTTP 为当前 Session 登记由 QQ 签名认证的公开回调入口。
 func (a *Adapter) RegisterHTTP(routes web.Registrar) {
-	routes.HTTP(web.Route{
-		Method:  http.MethodPost,
-		Path:    webhookPath,
-		Auth:    web.AuthPlatformToken,
-		Handler: http.HandlerFunc(a.webhook),
-	})
+	routes.HTTP(http.MethodPost, webhookPath).
+		Auth(web.AuthPlatformToken).
+		Handle(http.HandlerFunc(a.webhook))
 }
 
 // Start 校验凭证、验证账号并建立所选接收链路。

@@ -106,7 +106,7 @@ https://YOUR_DOMAIN/plugins/alonabot-adapter-qq/webhook/main
 
 ## 开发
 
-公开入口 `qq.go` 导出 `New() adapter.Adapter[*Instance]`，实现位于 `internal/qq/`，进程入口调用 `sdk.RunAdapter`。项目源自 [AlonaBot 组件模板](https://github.com/FlanChanXwO/alonabot-plugin-template)。
+`qq.New()` 返回带有内嵌工程资源的适配器。独立运行时，将 `bot.json` 放在工作目录并在仓库根目录执行 `go run ./cmd/alonabot-adapter-qq`。[独立运行指南](docs/development.zh-CN.md#独立运行)提供账号配置和消息发送示例。
 
 - [开发与验证](docs/development.zh-CN.md) · [贡献指南](CONTRIBUTING.zh-CN.md)
 - [编码规范](docs/coding-standards.zh-CN.md) · [打包与发布](docs/releasing.zh-CN.md)

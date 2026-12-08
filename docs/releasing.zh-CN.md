@@ -8,7 +8,7 @@
 alonabot pack . --target linux/amd64 --out bin
 ```
 
-模板发布流程支持 linux/amd64、linux/arm64、darwin/amd64、darwin/arm64、windows/amd64，归档包含组件声明、可执行文件、资源与 `LICENSE`。
+模板发布流程支持 linux/amd64、linux/arm64、darwin/amd64、darwin/arm64、windows/amd64，归档包含组件声明、可执行文件、资源与 `LICENSE`。CLI 基于 `qq.New()` 生成由 Core 管理的进程入口。`cmd/alonabot-adapter-qq/` 下的命令供独立运行使用。
 
 ## 准备发行
 
