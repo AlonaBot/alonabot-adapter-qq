@@ -1,5 +1,5 @@
-github.com/AlonaBot/AlonaBot v0.6.0-dev.0.0.20261208190134-f84a3c6945e3 h1:UYIRL+Fgv9bkF0m+hpksY3364VCQp7Dyln24dTX/5vM=
-github.com/AlonaBot/AlonaBot v0.6.0-dev.0.0.20261208190134-f84a3c6945e3/go.mod h1:9PAJSIUv0TeCMXkPYfR6qktYxGb6iHMfLyd1u1wOmjs=
+github.com/AlonaBot/AlonaBot v0.6.0 h1:XSkrNO7xg+5wQXCrFpeNncpGH2dLKwUZfVBA7g3h4rQ=
+github.com/AlonaBot/AlonaBot v0.6.0/go.mod h1:9PAJSIUv0TeCMXkPYfR6qktYxGb6iHMfLyd1u1wOmjs=
 github.com/coder/websocket v1.8.15 h1:6B2JPeOGlpff2Uz6vOEH1Vzpi0iUz20A+lPVhPHtNUA=
 github.com/coder/websocket v1.8.15/go.mod h1:NX3SzP+inril6yawo5CQXx8+fk145lPDC6pumgx0mVg=
 github.com/google/go-cmp v0.7.0 h1:wk8382ETsv4JYUZwIsn6YpYiWiBsYLSJiTsyBybVuN8=
