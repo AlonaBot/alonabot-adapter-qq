@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"html"
-	"image"
 	_ "image/gif" // 为 Markdown 图片读取实际尺寸。
 	_ "image/jpeg"
 	_ "image/png"
@@ -23,33 +22,33 @@ type markdownBlock struct {
 }
 
 // renderMarkdownMessage 按编译后的次序生成图文，使用真实图片尺寸并保留媒体读取错误。
-func (i *instance) renderMarkdownMessage(ctx context.Context, blocks []markdownBlock) (string, error) {
+func (i *instance) renderMarkdownMessage(ctx context.Context, blocks []markdownBlock) (string, []string, error) {
 	var content strings.Builder
+	var imageIDs []string
 	for index, block := range blocks {
 		if index > 0 {
 			content.WriteString("\n\n")
 		}
 		if block.image != nil {
-			address, err := i.mediaURL(ctx, *block.image)
+			address, dimensions, imageID, err := i.markdownImage(ctx, *block.image)
+			if imageID != "" {
+				imageIDs = append(imageIDs, imageID)
+			}
 			if err != nil {
-				return "", err
+				return "", imageIDs, err
 			}
-			reader, err := i.mediaReader(ctx, *block.image)
-			if err != nil {
-				return "", err
+			if dimensions.Width == 0 {
+				fmt.Fprintf(&content, "![image](%s)", markdownURL(address))
+			} else {
+				fmt.Fprintf(&content, "![image #%dpx #%dpx](%s)", dimensions.Width, dimensions.Height, markdownURL(address))
 			}
-			dimensions, _, decodeErr := image.DecodeConfig(reader)
-			if err := errors.Join(decodeErr, reader.Close()); err != nil {
-				return "", fmt.Errorf("read QQ Markdown image dimensions: %w", err)
-			}
-			fmt.Fprintf(&content, "![image #%dpx #%dpx](%s)", dimensions.Width, dimensions.Height, markdownURL(address))
 			if block.text != "" {
 				content.WriteString("\n\n")
 			}
 		}
 		content.WriteString(block.text)
 	}
-	return content.String(), nil
+	return content.String(), imageIDs, nil
 }
 
 // renderText 将 Core 的通用 UTF-16 实体还原成 QQ Markdown，保留嵌套与 Unicode 边界。
@@ -61,6 +60,7 @@ func renderText(segment message.TextSegment) (string, error) {
 		units += uint32(utf16.RuneLen(r))
 	}
 	boundaries[units] = len(segment.Text)
+	blocks := markdownBlockOffsets(segment)
 	entities := append([]message.TextEntity(nil), segment.Entities...)
 	sort.SliceStable(entities, func(a, b int) bool {
 		if entities[a].OffsetUTF16 != entities[b].OffsetUTF16 {
@@ -86,7 +86,7 @@ func renderText(segment message.TextSegment) (string, error) {
 			if entity.OffsetUTF16 < position || finish > end {
 				return "", errors.New("QQ text entities overlap without nesting")
 			}
-			out.WriteString(escapeMarkdown(segment.Text[boundaries[position]:boundaries[entity.OffsetUTF16]]))
+			out.WriteString(escapeMarkdownAt(segment.Text[boundaries[position]:boundaries[entity.OffsetUTF16]], boundaries[position], blocks))
 			next := index + 1
 			for next < len(nested) && nested[next].OffsetUTF16 < finish {
 				next++
@@ -123,10 +123,75 @@ func renderText(segment message.TextSegment) (string, error) {
 			position = finish
 			index = next
 		}
-		out.WriteString(escapeMarkdown(segment.Text[boundaries[position]:boundaries[end]]))
+		out.WriteString(escapeMarkdownAt(segment.Text[boundaries[position]:boundaries[end]], boundaries[position], blocks))
 		return out.String(), nil
 	}
-	return render(0, units, entities)
+	content, err := render(0, units, entities)
+	if err == nil && segment.MarkdownOrigin != (message.TextSegment{}).MarkdownOrigin {
+		content = layoutMarkdownBlocks(content)
+	}
+	return content, err
+}
+
+// layoutMarkdownBlocks 将 Core 的列表缩进还原为 QQ 要求的四空格层级，分开相邻的不同列表。
+func layoutMarkdownBlocks(content string) string {
+	var lines []string
+	levels := []int{0}
+	var fence, rootList string
+	for _, line := range strings.Split(content, "\n") {
+		trimmed := strings.TrimLeft(line, " ")
+		if strings.HasPrefix(trimmed, "```") {
+			width := len(trimmed) - len(strings.TrimLeft(trimmed, "`"))
+			if fence == "" {
+				fence = strings.Repeat("`", width)
+			} else if strings.HasPrefix(trimmed, fence) && strings.Trim(trimmed, "`") == "" {
+				fence = ""
+			}
+			lines = append(lines, line)
+			continue
+		}
+		if fence != "" {
+			lines = append(lines, line)
+			continue
+		}
+		marker := markdownListMarker(trimmed)
+		if marker != "" {
+			indent := len(line) - len(trimmed)
+			for len(levels) > 1 && levels[len(levels)-1] > indent {
+				levels = levels[:len(levels)-1]
+			}
+			if indent > levels[len(levels)-1] {
+				levels = append(levels, indent)
+			}
+			if indent == 0 {
+				if len(lines) > 0 && lines[len(lines)-1] != "" && rootList != marker {
+					lines = append(lines, "")
+				}
+				rootList = marker
+			}
+			line = strings.Repeat("    ", len(levels)-1) + trimmed
+		} else if trimmed != "" {
+			rootList = ""
+			levels = []int{0}
+		}
+		lines = append(lines, line)
+	}
+	return strings.Join(lines, "\n")
+}
+
+// markdownListMarker 返回无序或有序列表的类别，其他正文返回空串。
+func markdownListMarker(line string) string {
+	if strings.HasPrefix(line, "- ") {
+		return "-"
+	}
+	end := 0
+	for end < len(line) && line[end] >= '0' && line[end] <= '9' {
+		end++
+	}
+	if end > 0 && strings.HasPrefix(line[end:], ". ") {
+		return "1."
+	}
+	return ""
 }
 
 // renderMention 按 QQ 文本交互协议生成适用于普通文本与 Markdown 的提及标签。
@@ -147,7 +212,7 @@ func groupMarkdown(parts []sendPart) []sendPart {
 		var hasText, hasImage bool
 		for end < len(parts) {
 			part := parts[end]
-			if part.media != nil && (part.fileType != 1 || part.media.InlineBase64 != "") {
+			if part.media != nil && part.fileType != 1 {
 				break
 			}
 			hasText = hasText || part.text != ""
@@ -178,10 +243,62 @@ func groupMarkdown(parts []sendPart) []sendPart {
 	return grouped
 }
 
-func escapeMarkdown(text string) string {
+// markdownBlockOffsets 标记 Core Markdown 保留的块语法，普通文本及行内文字仍按字面转义。
+func markdownBlockOffsets(segment message.TextSegment) map[int]bool {
+	if segment.MarkdownOrigin == (message.TextSegment{}).MarkdownOrigin {
+		return nil
+	}
+	offsets := make(map[int]bool)
+	start := 0
+	for _, line := range strings.SplitAfter(segment.Text, "\n") {
+		prefix := markdownBlockPrefix(strings.TrimSuffix(line, "\n"))
+		for offset := 0; offset < prefix; offset++ {
+			offsets[start+offset] = true
+		}
+		start += len(line)
+	}
+	return offsets
+}
+
+// markdownBlockPrefix 识别 Core 渲染后的标题、引用、列表和分隔线前缀。
+func markdownBlockPrefix(line string) int {
+	position := len(line) - len(strings.TrimLeft(line, " "))
+	for strings.HasPrefix(line[position:], "> ") {
+		position += 2
+		position += len(line[position:]) - len(strings.TrimLeft(line[position:], " "))
+	}
+	remaining := line[position:]
+	if len(remaining) >= 3 && strings.Trim(remaining, "-") == "" {
+		return len(line)
+	}
+	if strings.HasPrefix(remaining, "- ") {
+		return position + 2
+	}
+	end := position
+	for end < len(line) && line[end] == '#' {
+		end++
+	}
+	if end > position && end < len(line) && line[end] == ' ' {
+		return end + 1
+	}
+	end = position
+	for end < len(line) && line[end] >= '0' && line[end] <= '9' {
+		end++
+	}
+	if end > position && strings.HasPrefix(line[end:], ". ") {
+		return end + 2
+	}
+	return position
+}
+
+// escapeMarkdown 保持普通文本的字面含义。
+func escapeMarkdown(text string) string { return escapeMarkdownAt(text, 0, nil) }
+
+// escapeMarkdownAt 仅放行由 Core Markdown 标记识别的块前缀。
+func escapeMarkdownAt(text string, start int, blocks map[int]bool) string {
 	var out strings.Builder
-	for _, r := range text {
-		if strings.ContainsRune("\\`*_{}[]<>()#+-.!|~", r) {
+	for offset, r := range text {
+		if !blocks[start+offset] && strings.ContainsRune("\\`*_{}[]<>()#+-.!|~", r) {
 			out.WriteByte('\\')
 		}
 		out.WriteRune(r)

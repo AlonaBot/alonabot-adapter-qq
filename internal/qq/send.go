@@ -35,6 +35,7 @@ type sendPart struct {
 	text      string
 	markdown  bool
 	blocks    []markdownBlock // 图文编排在媒体准备阶段取得 URL 和尺寸。
+	imageIDs  []string        // 本次上传的 QQ 素材由发送结束时释放。
 	media     *message.MediaSource
 	filename  string
 	fileType  int
@@ -140,6 +141,7 @@ func (i *instance) SendChain(ctx context.Context, to string, chain message.Chain
 
 	// 3. 预取全部媒体来源；来源错误在产生 QQ 发送副作用前返回。
 	urls := make([]string, len(parts))
+	defer func() { i.cleanupMarkdownImages(ctx, parts, result) }()
 	for index, part := range parts {
 		if ctx.Err() != nil {
 			break
@@ -147,7 +149,7 @@ func (i *instance) SendChain(ctx context.Context, to string, chain message.Chain
 		var address string
 		var err error
 		if len(part.blocks) > 0 {
-			parts[index].text, err = i.renderMarkdownMessage(ctx, part.blocks)
+			parts[index].text, parts[index].imageIDs, err = i.renderMarkdownMessage(ctx, part.blocks)
 		} else if part.media == nil {
 			continue
 		} else if (scene == sceneChannel || scene == sceneDM) && part.media.HTTPSURL == "" {
@@ -448,16 +450,18 @@ func plan(chain message.Chain, to, scene string) ([]sendPart, *errcode.Error) {
 	var keyboardIndex uint32
 	for index, segment := range chain {
 		part := sendPart{indexes: []uint32{uint32(index)}}
+		blockStart := false
 		switch s := segment.(type) {
 		case message.TextSegment:
 			part.text = s.Text
-			if len(s.Entities) > 0 {
+			if len(s.Entities) > 0 || s.MarkdownOrigin != (message.TextSegment{}).MarkdownOrigin {
 				var err error
 				part.text, err = renderText(s)
 				if err != nil {
 					return nil, errcode.Unsupported.New(err.Error())
 				}
 				part.markdown = true
+				blockStart = s.MarkdownOrigin != (message.TextSegment{}).MarkdownOrigin && markdownBlockPrefix(strings.SplitN(s.Text, "\n", 2)[0]) > 0
 			}
 		case message.MarkdownSegment:
 			part.text, part.markdown = s.Content, true
@@ -521,6 +525,9 @@ func plan(chain message.Chain, to, scene string) ([]sendPart, *errcode.Error) {
 		// 提及和相邻正文合并为同一条 Markdown，普通文本在提升格式前转义。
 		if part.media == nil && len(parts) > 0 && parts[len(parts)-1].media == nil {
 			previous := &parts[len(parts)-1]
+			if blockStart && !strings.HasSuffix(previous.text, "\n\n") {
+				previous.text += "\n\n"
+			}
 			if previous.markdown && !part.markdown {
 				part.text = escapeMarkdown(part.text)
 			} else if part.markdown && !previous.markdown {
