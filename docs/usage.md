@@ -65,13 +65,15 @@ Session IDs use `instance:type:chatID`. For an instance named `main`, use `main:
 
 Use `c.Session()` for the current chat and an instance-qualified SID to send to a different chat. C2C requires the application's `user_openid`. A group message's `member_openid` may be different.
 
-Text/media retain their original order; adjacent text in the same format is merged. Buttons attach to the final Markdown message. Plain text with buttons is escaped into QQ Markdown. Final media content with buttons returns `UNSUPPORTED` before contacting QQ. A logical send may contain several physical sends; failures preserve confirmed IDs and partial results. Platform rejection, quotas and unknown outcomes are returned without automatic send retries.
+Adjacent text and mentions are merged; mentions use QQ native interaction tags rendered through Markdown. Consecutive text and images with resolvable URLs, including image captions, form one Markdown message in their original order and can carry buttons at the end. Plain text is escaped when promoted; existing Markdown keeps its formatting. Standalone images, inline Base64 images and other media retain the media sending path. Buttons on a final standalone media message return `UNSUPPORTED` before contacting QQ. A logical send may contain several physical sends; failures preserve confirmed IDs and partial results. Platform rejection, quotas and unknown outcomes are returned without automatic send retries.
 
 Core's `c.Reply` applies the administrator's reply settings. Use `c.Send(chain, send.Options{ReplyConfig: true})` to apply those settings when sending a chain. QQ's passive delivery follows its own rules. With no explicit reference it uses the session's latest incoming message or button click. A reference to an incoming message uses that message's context. Sends become proactive after QQ's five-minute reply window. Each passive send durably allocates a `msg_seq`. Proactive sends require QQ authorization and quota.
 
 Use `message.Text(text)` for plain text and `message.Markdown(content)` for Markdown. Replace uses of `TextSegment.Format` with the corresponding constructor when upgrading.
 
 ## Media
+
+Before sending combined Markdown, the Adapter reads the actual PNG, JPEG or GIF dimensions and renders QQ image syntax in one message. Media read or decode failures return the full error. Image URLs must remain reachable by QQ; Core media tokens use the public temporary URLs described below. To combine inline Base64 images with text, upload them to Core with `sdk/media.Upload` first, then send the resulting source and text in the same chain. Combined messages require QQ Markdown permission.
 
 Group/C2C uploads precede sending `file_info`. HTTPS sources go directly to QQ. Core media tokens use temporary `Core.MediaURL` URLs: set Core `base_url` to public HTTPS reachable by QQ and proxy `/media/`. Channel and channel DM images stream Core media through multipart. Inline Base64 up to 5 MiB uses direct `file_data` uploads in group/C2C; upload larger content to Core with `sdk/media.Upload` first.
 

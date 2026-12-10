@@ -80,6 +80,9 @@ package probe
 import (
  "bytes"
  "embed"
+ "fmt"
+ "image"
+ "image/png"
  "github.com/AlonaBot/AlonaBot/sdk/media"
  "github.com/AlonaBot/AlonaBot/sdk"
  "github.com/AlonaBot/AlonaBot/sdk/button"
@@ -103,6 +106,14 @@ func New() *sdk.Plugin {
   defer func(){if handlerErr!=nil {Failures<-handlerErr}}()
   if c.Text()=="inline" {_,err:=c.Send(message.Image(message.MediaSource{InlineBase64:"UVEtbWVkaWE="}),reply);return err}
   if c.Text()=="upload" {ref,err:=media.Upload(c,bytes.NewReader([]byte("QQ-media")),"image/png");if err!=nil{return err};_,err=c.Send(message.Image(ref.Source()),reply);return err}
+  if c.Text()=="mixed" {
+   var picture bytes.Buffer;if err:=png.Encode(&picture,image.NewRGBA(image.Rect(0,0,2,3)));err!=nil{return err}
+   ref,err:=media.Upload(c,&picture,"image/png");if err!=nil{return err}
+   result,err:=c.Send(message.Chain{message.Mention("user"),message.Text("before *literal*"),message.ImageSegment{Source:ref.Source(),Caption:"caption"},message.Markdown("**after**"),message.Buttons([]message.Button{message.URLButton("文档","https://example.com")})},send.Options{KeepSegmentIndexes:true})
+   if err!=nil{return err}
+   if result.Status!=message.SendAccepted || len(result.PartResults)!=1 || len(result.PlatformMessageIDs)!=1 || fmt.Sprint(result.PartResults[0].SegmentIndexes)!="[0 1 2 3 4]" {return fmt.Errorf("mixed message receipt lost segment mapping: %+v",result)}
+   return nil
+  }
   for _,segment:=range c.Event().Message.Chain {
    switch segment.(type) {case message.ImageSegment,message.VideoSegment,message.VoiceSegment,message.FileSegment:
     _,err:=c.Send(message.Chain{segment},reply);return err
@@ -193,6 +204,13 @@ func run(ctx context.Context,mode string){
    jsonResponse(w,map[string]string{"file_info":"media-file-info"})
   case strings.HasSuffix(r.URL.Path,"/messages"):
    var body map[string]any;check(json.NewDecoder(r.Body).Decode(&body))
+   if markdown,ok:=body["markdown"].(map[string]any);ok {
+    content:=markdown["content"].(string)
+    if strings.Contains(content,"![image #2px #3px](") {
+     start:=strings.Index(content,"![image #2px #3px](")+len("![image #2px #3px](");end:=strings.Index(content[start:],")")
+     response,err:=http.Get(content[start:start+end]);check(err);_,err=io.Copy(io.Discard,response.Body);check(err);check(response.Body.Close());expect(response.StatusCode==200,"Markdown image URL is not reachable: %d",response.StatusCode)
+    }
+   }
    mu.Lock();captured=append(captured,body);id:=fmt.Sprint(len(captured));mu.Unlock()
    jsonResponse(w,map[string]string{"id":id})
    body["_test_message_id"]=id
@@ -271,6 +289,13 @@ func run(ctx context.Context,mode string){
  uploaded:=waitSend();expect(uploaded["msg_type"]==float64(7),"uploaded Core media send failed: %v",uploaded)
  deliver(map[string]any{"op":0,"id":"inline-media","t":"C2C_MESSAGE_CREATE","d":map[string]any{"id":"inline","content":"inline","timestamp":time.Now().UTC().Format(time.RFC3339Nano),"author":map[string]string{"user_openid":"user"}}})
  direct:=waitSend();expect(direct["msg_type"]==float64(7),"inline media send failed: %v",direct)
+ for _,scene:=range []string{"group","c2c","guild","dm"} {
+  kind:=map[string]string{"group":"GROUP_MESSAGE_CREATE","c2c":"C2C_MESSAGE_CREATE","guild":"AT_MESSAGE_CREATE","dm":"DIRECT_MESSAGE_CREATE"}[scene]
+  deliver(map[string]any{"op":0,"id":"mixed-"+scene,"t":kind,"d":map[string]any{"id":"mixed-"+scene,"content":"mixed","timestamp":time.Now().UTC().Format(time.RFC3339Nano),"author":map[string]string{"id":"user","member_openid":"user","user_openid":"user"},"group_openid":"group","channel_id":"channel","guild_id":"dm"}})
+  mixed:=waitSend();expect(mixed["msg_type"]==float64(2) && mixed["keyboard"]!=nil,"mixed message lost Markdown or buttons: %v",mixed)
+  content:=mixed["markdown"].(map[string]any)["content"].(string)
+  expect(strings.HasPrefix(content,"<qqbot-at-user id=\"user\" />before \\*literal\\*\n\n![image #2px #3px](https://core.qq.example/media/") && strings.HasSuffix(content,")\n\ncaption\n\n**after**"),"mixed message lost order, escaping or dimensions: %s",content)
+ }
  select {case duplicate:=<-sends:panic(fmt.Sprintf("duplicate delivery caused a send: %v",duplicate));case <-time.After(100*time.Millisecond):}
 }
 func writeWS(ctx context.Context,c *websocket.Conn,p any){raw,err:=json.Marshal(p);check(err);check(c.Write(ctx,websocket.MessageText,raw))}

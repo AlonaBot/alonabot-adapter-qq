@@ -34,6 +34,7 @@ type sendPart struct {
 	indexes   []uint32
 	text      string
 	markdown  bool
+	blocks    []markdownBlock // 图文编排在媒体准备阶段取得 URL 和尺寸。
 	media     *message.MediaSource
 	filename  string
 	fileType  int
@@ -143,13 +144,15 @@ func (i *instance) SendChain(ctx context.Context, to string, chain message.Chain
 		if ctx.Err() != nil {
 			break
 		}
-		if part.media == nil {
+		var address string
+		var err error
+		if len(part.blocks) > 0 {
+			parts[index].text, err = i.renderMarkdownMessage(ctx, part.blocks)
+		} else if part.media == nil {
 			continue
-		}
-		if (scene == sceneChannel || scene == sceneDM) && part.media.HTTPSURL == "" {
+		} else if (scene == sceneChannel || scene == sceneDM) && part.media.HTTPSURL == "" {
 			continue
-		}
-		if part.media.InlineBase64 != "" {
+		} else if part.media.InlineBase64 != "" {
 			if base64.StdEncoding.DecodedLen(len(part.media.InlineBase64)) > directMediaMaxBytes+2 {
 				return result, errcode.Unsupported.New("QQ inline media exceeds 5 MiB; upload to Core media first")
 			}
@@ -161,8 +164,9 @@ func (i *instance) SendChain(ctx context.Context, to string, chain message.Chain
 				return result, errcode.Unsupported.New("QQ inline media exceeds 5 MiB; upload to Core media first")
 			}
 			continue
+		} else {
+			address, err = i.mediaURL(ctx, *part.media)
 		}
-		address, err := i.mediaURL(ctx, *part.media)
 		if err != nil {
 			if code := errcode.Of(err); code != 0 {
 				return result, code.New(i.client.safe(err).Error())
@@ -529,6 +533,7 @@ func plan(chain message.Chain, to, scene string) ([]sendPart, *errcode.Error) {
 			parts = append(parts, part)
 		}
 	}
+	parts = groupMarkdown(parts)
 	if len(parts) == 0 {
 		return nil, errcode.InvalidArgument.New("QQ message has no sendable content")
 	}

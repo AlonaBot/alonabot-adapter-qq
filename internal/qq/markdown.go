@@ -1,15 +1,56 @@
 package qq
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"html"
+	"image"
+	_ "image/gif" // 为 Markdown 图片读取实际尺寸。
+	_ "image/jpeg"
+	_ "image/png"
 	"sort"
 	"strings"
 	"unicode/utf16"
 
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
+
+// markdownBlock 保留图文消息中的正文或图片及其说明，图片在媒体准备阶段解析。
+type markdownBlock struct {
+	text  string
+	image *message.MediaSource
+}
+
+// renderMarkdownMessage 按编译后的次序生成图文，使用真实图片尺寸并保留媒体读取错误。
+func (i *instance) renderMarkdownMessage(ctx context.Context, blocks []markdownBlock) (string, error) {
+	var content strings.Builder
+	for index, block := range blocks {
+		if index > 0 {
+			content.WriteString("\n\n")
+		}
+		if block.image != nil {
+			address, err := i.mediaURL(ctx, *block.image)
+			if err != nil {
+				return "", err
+			}
+			reader, err := i.mediaReader(ctx, *block.image)
+			if err != nil {
+				return "", err
+			}
+			dimensions, _, decodeErr := image.DecodeConfig(reader)
+			if err := errors.Join(decodeErr, reader.Close()); err != nil {
+				return "", fmt.Errorf("read QQ Markdown image dimensions: %w", err)
+			}
+			fmt.Fprintf(&content, "![image #%dpx #%dpx](%s)", dimensions.Width, dimensions.Height, markdownURL(address))
+			if block.text != "" {
+				content.WriteString("\n\n")
+			}
+		}
+		content.WriteString(block.text)
+	}
+	return content.String(), nil
+}
 
 // renderText 将 Core 的通用 UTF-16 实体还原成 QQ Markdown，保留嵌套与 Unicode 边界。
 func renderText(segment message.TextSegment) (string, error) {
@@ -72,7 +113,7 @@ func renderText(segment message.TextSegment) (string, error) {
 				fence := backtickFence(raw, 3)
 				content = "\n" + fence + entity.Language + "\n" + raw + "\n" + fence + "\n"
 			case message.EntityTextLink:
-				content = "[" + content + "](" + strings.NewReplacer("\\", "\\\\", "(", "\\(", ")", "\\)").Replace(entity.URL) + ")"
+				content = "[" + content + "](" + markdownURL(entity.URL) + ")"
 			case message.EntityTextMention:
 				content = renderMention(entity.ExternalUserID)
 			default:
@@ -91,6 +132,50 @@ func renderText(segment message.TextSegment) (string, error) {
 // renderMention 按 QQ 文本交互协议生成适用于普通文本与 Markdown 的提及标签。
 func renderMention(id string) string {
 	return `<qqbot-at-user id="` + html.EscapeString(id) + `" />`
+}
+
+// markdownURL 转义 Markdown 链接目标中的分隔符，保持原始 URL 的含义。
+func markdownURL(address string) string {
+	return strings.NewReplacer("\\", "\\\\", "(", "\\(", ")", "\\)").Replace(address)
+}
+
+// groupMarkdown 合并连续的文字与可取得 URL 的图片，保留片段顺序和物理回执映射。
+func groupMarkdown(parts []sendPart) []sendPart {
+	var grouped []sendPart
+	for start := 0; start < len(parts); {
+		end := start
+		var hasText, hasImage bool
+		for end < len(parts) {
+			part := parts[end]
+			if part.media != nil && (part.fileType != 1 || part.media.InlineBase64 != "") {
+				break
+			}
+			hasText = hasText || part.text != ""
+			hasImage = hasImage || part.media != nil
+			end++
+		}
+		if end == start {
+			grouped = append(grouped, parts[start])
+			start++
+			continue
+		}
+		if hasText && hasImage {
+			combined := sendPart{markdown: true}
+			for _, part := range parts[start:end] {
+				text := part.text
+				if !part.markdown {
+					text = escapeMarkdown(text)
+				}
+				combined.blocks = append(combined.blocks, markdownBlock{text: text, image: part.media})
+				combined.indexes = append(combined.indexes, part.indexes...)
+			}
+			grouped = append(grouped, combined)
+		} else {
+			grouped = append(grouped, parts[start:end]...)
+		}
+		start = end
+	}
+	return grouped
 }
 
 func escapeMarkdown(text string) string {

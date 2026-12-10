@@ -6,4 +6,6 @@
 
 ## Added
 
+- Combine consecutive text and images with accessible URLs into one Markdown message using actual image dimensions, preserving mentions, captions, buttons and segment receipt mappings. Image preparation failures return errors before sending.
+
 - Log instance startup, successful WebSocket authentication, session resumption, Webhook readiness and callback verification, shutdown, and fatal failures. Failure logs retain the redacted cause and continue reporting failures to Core, so the existing WebUI account page can display the failed state and reason.
