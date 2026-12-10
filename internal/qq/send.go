@@ -34,6 +34,8 @@ type sendPart struct {
 	indexes   []uint32
 	text      string
 	markdown  bool
+	blocks    []markdownBlock // 图文编排在媒体准备阶段取得 URL 和尺寸。
+	imageIDs  []string        // 本次上传的 QQ 素材由发送结束时释放。
 	media     *message.MediaSource
 	filename  string
 	fileType  int
@@ -139,17 +141,20 @@ func (i *instance) SendChain(ctx context.Context, to string, chain message.Chain
 
 	// 3. 预取全部媒体来源；来源错误在产生 QQ 发送副作用前返回。
 	urls := make([]string, len(parts))
+	defer func() { i.cleanupMarkdownImages(ctx, parts, result) }()
 	for index, part := range parts {
 		if ctx.Err() != nil {
 			break
 		}
-		if part.media == nil {
+		var address string
+		var err error
+		if len(part.blocks) > 0 {
+			parts[index].text, parts[index].imageIDs, err = i.renderMarkdownMessage(ctx, part.blocks)
+		} else if part.media == nil {
 			continue
-		}
-		if (scene == sceneChannel || scene == sceneDM) && part.media.HTTPSURL == "" {
+		} else if (scene == sceneChannel || scene == sceneDM) && part.media.HTTPSURL == "" {
 			continue
-		}
-		if part.media.InlineBase64 != "" {
+		} else if part.media.InlineBase64 != "" {
 			if base64.StdEncoding.DecodedLen(len(part.media.InlineBase64)) > directMediaMaxBytes+2 {
 				return result, errcode.Unsupported.New("QQ inline media exceeds 5 MiB; upload to Core media first")
 			}
@@ -161,8 +166,9 @@ func (i *instance) SendChain(ctx context.Context, to string, chain message.Chain
 				return result, errcode.Unsupported.New("QQ inline media exceeds 5 MiB; upload to Core media first")
 			}
 			continue
+		} else {
+			address, err = i.mediaURL(ctx, *part.media)
 		}
-		address, err := i.mediaURL(ctx, *part.media)
 		if err != nil {
 			if code := errcode.Of(err); code != 0 {
 				return result, code.New(i.client.safe(err).Error())
@@ -435,6 +441,7 @@ func (i *instance) sendImage(ctx context.Context, path string, fields map[string
 	return true, errors.Join(requestErr, writeErr, closeErr)
 }
 
+// plan 编译有序物理消息，保留回复、提及与按钮，并在发送前拒绝不支持的组合。
 func plan(chain message.Chain, to, scene string) ([]sendPart, *errcode.Error) {
 	var parts []sendPart
 	var reference string
@@ -443,21 +450,24 @@ func plan(chain message.Chain, to, scene string) ([]sendPart, *errcode.Error) {
 	var keyboardIndex uint32
 	for index, segment := range chain {
 		part := sendPart{indexes: []uint32{uint32(index)}}
+		blockStart := false
 		switch s := segment.(type) {
 		case message.TextSegment:
 			part.text = s.Text
-			if len(s.Entities) > 0 {
+			if len(s.Entities) > 0 || s.MarkdownOrigin != (message.TextSegment{}).MarkdownOrigin {
 				var err error
 				part.text, err = renderText(s)
 				if err != nil {
 					return nil, errcode.Unsupported.New(err.Error())
 				}
 				part.markdown = true
+				blockStart = s.MarkdownOrigin != (message.TextSegment{}).MarkdownOrigin && markdownBlockPrefix(strings.SplitN(s.Text, "\n", 2)[0]) > 0
 			}
 		case message.MarkdownSegment:
 			part.text, part.markdown = s.Content, true
 		case message.MentionSegment:
-			part.text = "<@" + s.ExternalUserID + ">"
+			part.text = renderMention(s.ExternalUserID)
+			part.markdown = true
 		case message.ImageSegment:
 			source := s.Source
 			part.media = &source
@@ -512,15 +522,25 @@ func plan(chain message.Chain, to, scene string) ([]sendPart, *errcode.Error) {
 		if part.media == nil && part.text == "" {
 			continue
 		}
-		// 相邻同格式文本合并，保留提及与正文顺序，媒体保持独立物理操作。
-		if part.media == nil && len(parts) > 0 && parts[len(parts)-1].media == nil && parts[len(parts)-1].markdown == part.markdown {
+		// 提及和相邻正文合并为同一条 Markdown，普通文本在提升格式前转义。
+		if part.media == nil && len(parts) > 0 && parts[len(parts)-1].media == nil {
 			previous := &parts[len(parts)-1]
+			if blockStart && !strings.HasSuffix(previous.text, "\n\n") {
+				previous.text += "\n\n"
+			}
+			if previous.markdown && !part.markdown {
+				part.text = escapeMarkdown(part.text)
+			} else if part.markdown && !previous.markdown {
+				previous.text = escapeMarkdown(previous.text)
+			}
 			previous.text += part.text
+			previous.markdown = previous.markdown || part.markdown
 			previous.indexes = append(previous.indexes, part.indexes...)
 		} else {
 			parts = append(parts, part)
 		}
 	}
+	parts = groupMarkdown(parts)
 	if len(parts) == 0 {
 		return nil, errcode.InvalidArgument.New("QQ message has no sendable content")
 	}

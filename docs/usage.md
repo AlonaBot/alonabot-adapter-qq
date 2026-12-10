@@ -2,7 +2,7 @@
 
 [简体中文](usage.zh-CN.md)
 
-Create a bot in QQ's developer console, obtain its AppID/AppSecret, and configure sandbox members, API permissions and outbound IP allowlisting. QQ controls approval, Markdown/buttons, proactive messaging and group message visibility.
+Create a bot in QQ's developer console, obtain its AppID/AppSecret, and configure sandbox members, API permissions and outbound IP allowlisting. QQ controls approval, buttons, proactive messaging and group message visibility. Since April 23, 2026, custom Markdown is available to all bots in groups and C2C chats; channels still require permission.
 
 ## Configure an account
 
@@ -56,7 +56,7 @@ Set `mode` to `websocket`. The Adapter obtains the gateway, authenticates, follo
 | Content | QQ group / C2C | Channel / channel DM |
 | --- | --- | --- |
 | Text, mentions, references | Receive/send | Receive/send |
-| Markdown | Send, permission required | Send, permission required |
+| Markdown | Send | Send, permission required |
 | Images | Receive/send | Receive/send |
 | Voice, video, files | Receive/send | Receive attachments provided by QQ; sending returns `UNSUPPORTED` |
 | Callback and URL buttons | Send with Markdown | Send with Markdown; DM keyboard follows QQ's parameter inheritance and awaits live confirmation |
@@ -65,13 +65,19 @@ Session IDs use `instance:type:chatID`. For an instance named `main`, use `main:
 
 Use `c.Session()` for the current chat and an instance-qualified SID to send to a different chat. C2C requires the application's `user_openid`. A group message's `member_openid` may be different.
 
-Text/media retain their original order; adjacent text in the same format is merged. Buttons attach to the final Markdown message. Plain text with buttons is escaped into QQ Markdown. Final media content with buttons returns `UNSUPPORTED` before contacting QQ. A logical send may contain several physical sends; failures preserve confirmed IDs and partial results. Platform rejection, quotas and unknown outcomes are returned without automatic send retries.
+Adjacent text and mentions are merged; mentions use QQ native interaction tags rendered through Markdown. Consecutive text and images, including image captions, form one Markdown message in their original order and can carry buttons at the end. Plain text is escaped when promoted; existing Markdown keeps its formatting. Standalone images and other media retain the media sending path. Buttons on a final standalone media message return `UNSUPPORTED` before contacting QQ. A logical send may contain several physical sends; failures preserve confirmed IDs and partial results. Platform rejection, quotas and unknown outcomes are returned without automatic send retries.
 
 Core's `c.Reply` applies the administrator's reply settings. Use `c.Send(chain, send.Options{ReplyConfig: true})` to apply those settings when sending a chain. QQ's passive delivery follows its own rules. With no explicit reference it uses the session's latest incoming message or button click. A reference to an incoming message uses that message's context. Sends become proactive after QQ's five-minute reply window. Each passive send durably allocates a `msg_seq`. Proactive sends require QQ authorization and quota.
 
 Use `message.Text(text)` for plain text and `message.Markdown(content)` for Markdown. Replace uses of `TextSegment.Format` with the corresponding constructor when upgrading.
 
+## Markdown formats
+
+The Adapter preserves QQ-supported level-one and level-two headings, bold, italic, combined emphasis, strikethrough, links, ordered and unordered lists, nested lists, blockquotes, separators, paragraphs and line breaks. It also sends inline code and fenced code blocks. Block markers produced by Core Markdown conversion are restored to QQ syntax; plain text retains its literal meaning. GFM tables and task lists keep a readable text representation. See the official [Markdown reference](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/type/markdown.html) and [material management](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/material-management.html).
+
 ## Media
+
+Before sending combined Markdown, the Adapter reads actual PNG, JPEG or GIF dimensions; WebP uses QQ’s optional-dimensions syntax. Public images use HTTPS URLs; Core media and inline Base64 images use QQ material uploads and `qqbot-media://` references, with a 10 MiB limit per uploaded image. Confirmed sends delete their temporary materials to release quota while QQ retains copies in historical messages. Unknown delivery outcomes retain materials and log their IDs; cleanup failures also log their causes. Read, decode or upload failures return the full error before message delivery.
 
 Group/C2C uploads precede sending `file_info`. HTTPS sources go directly to QQ. Core media tokens use temporary `Core.MediaURL` URLs: set Core `base_url` to public HTTPS reachable by QQ and proxy `/media/`. Channel and channel DM images stream Core media through multipart. Inline Base64 up to 5 MiB uses direct `file_data` uploads in group/C2C; upload larger content to Core with `sdk/media.Upload` first.
 

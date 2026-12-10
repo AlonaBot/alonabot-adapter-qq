@@ -80,6 +80,9 @@ package probe
 import (
  "bytes"
  "embed"
+ "fmt"
+ "image"
+ "image/png"
  "github.com/AlonaBot/AlonaBot/sdk/media"
  "github.com/AlonaBot/AlonaBot/sdk"
  "github.com/AlonaBot/AlonaBot/sdk/button"
@@ -92,9 +95,11 @@ var projectFiles embed.FS
 
 // Failures 将 SDK Handler 的失败送回集成验收主循环。
 var Failures=make(chan error,8)
+// Receipts 通知主循环发送及平台素材清理已完成。
+var Receipts=make(chan struct{},1)
 // Value 保存按钮回调参数。
 type Value struct { Text string ` + "`json:\"text\"`" + ` }
-// New 创建真实 SDK 插件，回复 Markdown 与一个带类型值的按钮。
+// New 创建真实 SDK 插件，群聊回复提及发送者，并发送 Markdown 与带类型值的按钮。
 func New() *sdk.Plugin {
  p:=sdk.NewPlugin(component.FromFS(projectFiles))
  action:=button.Button[Value]("choose")
@@ -103,12 +108,23 @@ func New() *sdk.Plugin {
   defer func(){if handlerErr!=nil {Failures<-handlerErr}}()
   if c.Text()=="inline" {_,err:=c.Send(message.Image(message.MediaSource{InlineBase64:"UVEtbWVkaWE="}),reply);return err}
   if c.Text()=="upload" {ref,err:=media.Upload(c,bytes.NewReader([]byte("QQ-media")),"image/png");if err!=nil{return err};_,err=c.Send(message.Image(ref.Source()),reply);return err}
+  if c.Text()=="mixed" {
+   var picture bytes.Buffer;if err:=png.Encode(&picture,image.NewRGBA(image.Rect(0,0,2,3)));err!=nil{return err}
+   ref,err:=media.Upload(c,&picture,"image/png");if err!=nil{return err}
+   result,err:=c.Send(message.Chain{message.Mention("user"),message.Text("before *literal*"),message.ImageSegment{Source:ref.Source(),Caption:"caption"},message.Markdown("**after**"),message.Buttons([]message.Button{message.URLButton("文档","https://example.com")})},send.Options{KeepSegmentIndexes:true})
+   if err!=nil{return err}
+   if result.Status!=message.SendAccepted || len(result.PartResults)!=1 || len(result.PlatformMessageIDs)!=1 || fmt.Sprint(result.PartResults[0].SegmentIndexes)!="[0 1 2 3 4]" {return fmt.Errorf("mixed message receipt lost segment mapping: %+v",result)}
+   Receipts<-struct{}{}
+   return nil
+  }
+  if c.Text()=="blocks" {_,err:=c.Send(message.Chain{message.Mention("user"),message.Markdown("# Heading\n\n## Subheading\n\n- first\n  - nested\n\n> quote\n\n---\n\n1. one\n2. two\n\n**bold** _italic_ ~~gone~~")});return err}
   for _,segment:=range c.Event().Message.Chain {
    switch segment.(type) {case message.ImageSegment,message.VideoSegment,message.VoiceSegment,message.FileSegment:
     _,err:=c.Send(message.Chain{segment},reply);return err
    }
   }
-  _,err:=c.Send(message.Chain{message.Markdown("choose"),message.Buttons([]message.Button{action.Button("确认",Value{Text:"selected"}),message.URLButton("文档","https://example.com")})},reply)
+  options:=reply;options.Mention=c.Event().ChatType==message.ChatGroup
+  _,err:=c.Send(message.Chain{message.Markdown("choose"),message.Buttons([]message.Button{action.Button("确认",Value{Text:"selected"}),message.URLButton("文档","https://example.com")})},options)
   return err
  })
  p.OnButton(action).Handle(func(c *sdk.ButtonContext,v Value) (handlerErr error) {
@@ -124,6 +140,9 @@ import (
  "bytes"
  "context"
  "crypto/ed25519"
+ "crypto/md5"
+ "crypto/sha1"
+ "image/png"
  "encoding/hex"
  "encoding/json"
  "fmt"
@@ -160,6 +179,10 @@ func run(ctx context.Context,mode string){
  var mu sync.Mutex
  var endpoint string
  var captured []map[string]any
+ var material []byte
+ var materialMD5 string
+ var materialSHA1 string
+ var materialActive bool
  sends:=make(chan map[string]any,32)
  gateway:=make(chan *websocket.Conn,1)
  handler:=http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
@@ -183,6 +206,19 @@ func run(ctx context.Context,mode string){
    jsonResponse(w,map[string]any{})
   case r.URL.Path=="/attachment":
    w.Header().Set("Content-Length","8");_,err:=io.WriteString(w,"QQ-media");check(err)
+  case r.URL.Path=="/v2/media-images/prepare":
+   var body map[string]any;check(json.NewDecoder(r.Body).Decode(&body));expect(body["content_type"]=="image/png" && body["file_name"]=="image.png","invalid material format: %v",body)
+   materialMD5=body["md5"].(string);materialSHA1=body["sha1"].(string)
+   jsonResponse(w,map[string]string{"upload_id":"upload","presigned_url":"https://media.qq.example/material-upload"})
+  case r.URL.Path=="/material-upload":
+   expect(r.Method=="PUT" && r.Header.Get("Authorization")=="" && r.Header.Get("Content-Type")=="image/png","invalid signed upload headers")
+   data,err:=io.ReadAll(r.Body);check(err);expect(fmt.Sprintf("%x",md5.Sum(data))==materialMD5 && fmt.Sprintf("%x",sha1.Sum(data))==materialSHA1,"image upload integrity failed")
+   mu.Lock();material=data;mu.Unlock();w.Header().Set("ETag","\""+materialMD5+"\"")
+  case r.URL.Path=="/v2/media-images/complete":
+   var body map[string]string;check(json.NewDecoder(r.Body).Decode(&body));expect(body["upload_id"]=="upload" && body["md5"]==materialMD5,"invalid completion")
+   mu.Lock();materialActive=true;mu.Unlock();jsonResponse(w,map[string]string{"image_id":"image","url":"qqbot-media://image/v1/image"})
+  case r.URL.Path=="/v2/media-images/image/delete":
+   expect(r.Method=="DELETE","invalid cleanup method");mu.Lock();materialActive=false;mu.Unlock();jsonResponse(w,map[string]any{})
   case strings.HasSuffix(r.URL.Path,"/files"):
    var upload map[string]any;check(json.NewDecoder(r.Body).Decode(&upload))
    if data,ok:=upload["file_data"].(string);ok {expect(data=="UVEtbWVkaWE=" && upload["file_name"]!="","invalid direct upload");jsonResponse(w,map[string]string{"file_info":"direct-file-info"});return}
@@ -192,6 +228,13 @@ func run(ctx context.Context,mode string){
    jsonResponse(w,map[string]string{"file_info":"media-file-info"})
   case strings.HasSuffix(r.URL.Path,"/messages"):
    var body map[string]any;check(json.NewDecoder(r.Body).Decode(&body))
+   if markdown,ok:=body["markdown"].(map[string]any);ok {
+    content:=markdown["content"].(string)
+    if strings.Contains(content,"![image #2px #3px](qqbot-media://image/v1/image)") {
+     mu.Lock();data:=append([]byte(nil),material...);active:=materialActive;mu.Unlock();dimensions,err:=png.DecodeConfig(bytes.NewReader(data));check(err)
+     expect(active && dimensions.Width==2 && dimensions.Height==3,"Markdown material is not available or has wrong dimensions")
+    }
+   }
    mu.Lock();captured=append(captured,body);id:=fmt.Sprint(len(captured));mu.Unlock()
    jsonResponse(w,map[string]string{"id":id})
    body["_test_message_id"]=id
@@ -238,6 +281,10 @@ func run(ctx context.Context,mode string){
   deliver(event)
   sent:=waitSend()
   expect(sent["markdown"]!=nil && sent["keyboard"]!=nil,"missing Markdown or keyboard: %v",sent)
+  if scene=="group" {
+   content:=sent["markdown"].(map[string]any)["content"].(string)
+   expect(strings.Contains(content,"<qqbot-at-user id=\"user\" />"),"QQ group mention must use the text interaction tag: %s",content)
+  }
   expect(sent["msg_id"]==incoming["id"],"missing passive reply id: %v",sent)
   rows:=sent["keyboard"].(map[string]any)["content"].(map[string]any)["rows"].([]any)
   buttons:=rows[0].(map[string]any)["buttons"].([]any)
@@ -266,6 +313,19 @@ func run(ctx context.Context,mode string){
  uploaded:=waitSend();expect(uploaded["msg_type"]==float64(7),"uploaded Core media send failed: %v",uploaded)
  deliver(map[string]any{"op":0,"id":"inline-media","t":"C2C_MESSAGE_CREATE","d":map[string]any{"id":"inline","content":"inline","timestamp":time.Now().UTC().Format(time.RFC3339Nano),"author":map[string]string{"user_openid":"user"}}})
  direct:=waitSend();expect(direct["msg_type"]==float64(7),"inline media send failed: %v",direct)
+ for _,scene:=range []string{"group","c2c","guild","dm"} {
+  kind:=map[string]string{"group":"GROUP_MESSAGE_CREATE","c2c":"C2C_MESSAGE_CREATE","guild":"AT_MESSAGE_CREATE","dm":"DIRECT_MESSAGE_CREATE"}[scene]
+  deliver(map[string]any{"op":0,"id":"mixed-"+scene,"t":kind,"d":map[string]any{"id":"mixed-"+scene,"content":"mixed","timestamp":time.Now().UTC().Format(time.RFC3339Nano),"author":map[string]string{"id":"user","member_openid":"user","user_openid":"user"},"group_openid":"group","channel_id":"channel","guild_id":"dm"}})
+  mixed:=waitSend();expect(mixed["msg_type"]==float64(2) && mixed["keyboard"]!=nil,"mixed message lost Markdown or buttons: %v",mixed)
+  content:=mixed["markdown"].(map[string]any)["content"].(string)
+  expect(strings.HasPrefix(content,"<qqbot-at-user id=\"user\" />before \\*literal\\*\n\n![image #2px #3px](qqbot-media://image/v1/") && strings.HasSuffix(content,")\n\ncaption\n\n**after**"),"mixed message lost order, escaping or dimensions: %s",content)
+  select {case <-probe.Receipts:case err:=<-probe.Failures:panic(err);case <-ctx.Done():panic(ctx.Err())}
+  mu.Lock();active:=materialActive;mu.Unlock();expect(!active,"completed send retained QQ material quota")
+ }
+ deliver(map[string]any{"op":0,"id":"blocks","t":"GROUP_MESSAGE_CREATE","d":map[string]any{"id":"blocks","content":"blocks","timestamp":time.Now().UTC().Format(time.RFC3339Nano),"author":map[string]string{"member_openid":"user"},"group_openid":"group"}})
+ blocks:=waitSend()["markdown"].(map[string]any)["content"].(string)
+ expect(strings.HasPrefix(blocks,"<qqbot-at-user id=\"user\" />\n\n# Heading\n\n## Subheading"),"Markdown headings were escaped or joined to mention: %s",blocks)
+ for _,fragment:=range []string{"- first\n    - nested","> quote","---","1. one","2. two","**bold**","*italic*","~~gone~~"} {expect(strings.Contains(blocks,fragment),"lost Markdown block %q: %s",fragment,blocks)}
  select {case duplicate:=<-sends:panic(fmt.Sprintf("duplicate delivery caused a send: %v",duplicate));case <-time.After(100*time.Millisecond):}
 }
 func writeWS(ctx context.Context,c *websocket.Conn,p any){raw,err:=json.Marshal(p);check(err);check(c.Write(ctx,websocket.MessageText,raw))}

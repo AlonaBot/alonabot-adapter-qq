@@ -15,6 +15,7 @@ import (
 
 const webhookPath = "/webhook/"
 
+// webhook 验证 QQ 签名并处理地址验证、事件与心跳回调。
 func (a *Adapter) webhook(w http.ResponseWriter, r *http.Request) {
 	a.mu.RLock()
 	i := a.instances[strings.TrimPrefix(r.URL.Path, webhookPath)]
@@ -49,6 +50,7 @@ func (a *Adapter) webhook(w http.ResponseWriter, r *http.Request) {
 	signature, err := hex.DecodeString(r.Header.Get("X-Signature-Ed25519"))
 	timestamp := r.Header.Get("X-Signature-Timestamp")
 	if err != nil || timestamp == "" || !ed25519.Verify(i.key.Public().(ed25519.PublicKey), append([]byte(timestamp), body...), signature) {
+		slog.Warn("QQ webhook signature verification failed", "instance_id", i.id)
 		http.Error(w, "invalid QQ webhook signature", http.StatusUnauthorized)
 		return
 	}
@@ -70,6 +72,7 @@ func (a *Adapter) webhook(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		sig := ed25519.Sign(i.key, []byte(challenge.EventTS+challenge.PlainToken))
+		slog.Info("QQ webhook callback verified", "instance_id", i.id)
 		writeJSON(w, map[string]string{"plain_token": challenge.PlainToken, "signature": hex.EncodeToString(sig)})
 	case opDispatch:
 		if err := i.dispatch(ctx, p, body); err != nil {
