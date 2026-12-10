@@ -124,6 +124,7 @@ func (g *gateway) heartbeat(ctx context.Context) error {
 	return g.write(ctx, opHeartbeat, sequence)
 }
 
+// runGateway 接收平台事件并恢复可重连故障，致命故障上报 Core 后停止实例。
 func (i *instance) runGateway(g *gateway) {
 	defer close(i.done) // Stop 等待此通道，确保再无事件交付。
 	for {
@@ -171,6 +172,7 @@ func (i *instance) runGateway(g *gateway) {
 	}
 }
 
+// receiveGateway 处理当前连接的心跳与事件，仅在平台确认鉴权或恢复后记录成功。
 func (i *instance) receiveGateway(g *gateway) error {
 	ctx, cancel := context.WithCancel(i.ctx)
 	defer cancel()
@@ -241,10 +243,16 @@ func (i *instance) receiveGateway(g *gateway) error {
 				i.cursor = cursor{SessionID: ready.SessionID}
 				err = i.saveSequence(ctx, p.Sequence)
 				i.receiveMu.Unlock()
+				if err == nil {
+					slog.Info("QQ gateway authenticated and connected", "instance_id", i.id, "account_id", i.account.ID)
+				}
 			} else if p.Event == "RESUMED" {
 				i.receiveMu.Lock()
 				err = i.saveSequence(ctx, p.Sequence)
 				i.receiveMu.Unlock()
+				if err == nil {
+					slog.Info("QQ gateway session resumed", "instance_id", i.id, "account_id", i.account.ID)
+				}
 			} else {
 				err = i.dispatch(ctx, p, raw)
 			}
@@ -260,8 +268,10 @@ func (i *instance) receiveGateway(g *gateway) error {
 	}
 }
 
+// fail 记录脱敏后的致命故障，上报实例失败供管理端展示，再停止连接。
 func (i *instance) fail(err error) {
 	safe := i.client.safe(err)
+	slog.Error("QQ instance failed", "instance_id", i.id, "mode", i.config.Mode, "error", safe)
 	if reportErr := i.core.ReportFailure(i.ctx, errcode.Unavailable.New(safe.Error())); reportErr != nil {
 		slog.Error("QQ instance failure report failed", "instance_id", i.id, "error", reportErr)
 	}

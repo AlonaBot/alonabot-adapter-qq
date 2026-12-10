@@ -94,7 +94,7 @@ var projectFiles embed.FS
 var Failures=make(chan error,8)
 // Value 保存按钮回调参数。
 type Value struct { Text string ` + "`json:\"text\"`" + ` }
-// New 创建真实 SDK 插件，回复 Markdown 与一个带类型值的按钮。
+// New 创建真实 SDK 插件，群聊回复提及发送者，并发送 Markdown 与带类型值的按钮。
 func New() *sdk.Plugin {
  p:=sdk.NewPlugin(component.FromFS(projectFiles))
  action:=button.Button[Value]("choose")
@@ -108,7 +108,8 @@ func New() *sdk.Plugin {
     _,err:=c.Send(message.Chain{segment},reply);return err
    }
   }
-  _,err:=c.Send(message.Chain{message.Markdown("choose"),message.Buttons([]message.Button{action.Button("确认",Value{Text:"selected"}),message.URLButton("文档","https://example.com")})},reply)
+  options:=reply;options.Mention=c.Event().ChatType==message.ChatGroup
+  _,err:=c.Send(message.Chain{message.Markdown("choose"),message.Buttons([]message.Button{action.Button("确认",Value{Text:"selected"}),message.URLButton("文档","https://example.com")})},options)
   return err
  })
  p.OnButton(action).Handle(func(c *sdk.ButtonContext,v Value) (handlerErr error) {
@@ -238,6 +239,10 @@ func run(ctx context.Context,mode string){
   deliver(event)
   sent:=waitSend()
   expect(sent["markdown"]!=nil && sent["keyboard"]!=nil,"missing Markdown or keyboard: %v",sent)
+  if scene=="group" {
+   content:=sent["markdown"].(map[string]any)["content"].(string)
+   expect(strings.Contains(content,"<qqbot-at-user id=\"user\" />"),"QQ group mention must use the text interaction tag: %s",content)
+  }
   expect(sent["msg_id"]==incoming["id"],"missing passive reply id: %v",sent)
   rows:=sent["keyboard"].(map[string]any)["content"].(map[string]any)["rows"].([]any)
   buttons:=rows[0].(map[string]any)["buttons"].([]any)

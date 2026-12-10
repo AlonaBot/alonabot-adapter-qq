@@ -3,6 +3,7 @@ package qq
 import (
 	"errors"
 	"fmt"
+	"html"
 	"sort"
 	"strings"
 	"unicode/utf16"
@@ -73,7 +74,7 @@ func renderText(segment message.TextSegment) (string, error) {
 			case message.EntityTextLink:
 				content = "[" + content + "](" + strings.NewReplacer("\\", "\\\\", "(", "\\(", ")", "\\)").Replace(entity.URL) + ")"
 			case message.EntityTextMention:
-				content = "<@" + entity.ExternalUserID + ">"
+				content = renderMention(entity.ExternalUserID)
 			default:
 				return "", fmt.Errorf("QQ does not support text entity %d", entity.Type)
 			}
@@ -85,6 +86,11 @@ func renderText(segment message.TextSegment) (string, error) {
 		return out.String(), nil
 	}
 	return render(0, units, entities)
+}
+
+// renderMention 按 QQ 文本交互协议生成适用于普通文本与 Markdown 的提及标签。
+func renderMention(id string) string {
+	return `<qqbot-at-user id="` + html.EscapeString(id) + `" />`
 }
 
 func escapeMarkdown(text string) string {

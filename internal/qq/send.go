@@ -31,14 +31,15 @@ const (
 )
 
 type sendPart struct {
-	indexes   []uint32
-	text      string
-	markdown  bool
-	media     *message.MediaSource
-	filename  string
-	fileType  int
-	keyboard  map[string]any
-	reference string
+	indexes      []uint32
+	text         string
+	markdownText string // 普通文本转 Markdown 时保留原生提及，其他文字已转义。
+	markdown     bool
+	media        *message.MediaSource
+	filename     string
+	fileType     int
+	keyboard     map[string]any
+	reference    string
 }
 
 func pathID(id string) string { return url.PathEscape(id) }
@@ -435,6 +436,7 @@ func (i *instance) sendImage(ctx context.Context, path string, fields map[string
 	return true, errors.Join(requestErr, writeErr, closeErr)
 }
 
+// plan 编译有序物理消息，保留回复、提及与按钮，并在发送前拒绝不支持的组合。
 func plan(chain message.Chain, to, scene string) ([]sendPart, *errcode.Error) {
 	var parts []sendPart
 	var reference string
@@ -446,6 +448,7 @@ func plan(chain message.Chain, to, scene string) ([]sendPart, *errcode.Error) {
 		switch s := segment.(type) {
 		case message.TextSegment:
 			part.text = s.Text
+			part.markdownText = escapeMarkdown(s.Text)
 			if len(s.Entities) > 0 {
 				var err error
 				part.text, err = renderText(s)
@@ -457,7 +460,8 @@ func plan(chain message.Chain, to, scene string) ([]sendPart, *errcode.Error) {
 		case message.MarkdownSegment:
 			part.text, part.markdown = s.Content, true
 		case message.MentionSegment:
-			part.text = "<@" + s.ExternalUserID + ">"
+			part.text = renderMention(s.ExternalUserID)
+			part.markdownText = part.text
 		case message.ImageSegment:
 			source := s.Source
 			part.media = &source
@@ -516,6 +520,7 @@ func plan(chain message.Chain, to, scene string) ([]sendPart, *errcode.Error) {
 		if part.media == nil && len(parts) > 0 && parts[len(parts)-1].media == nil && parts[len(parts)-1].markdown == part.markdown {
 			previous := &parts[len(parts)-1]
 			previous.text += part.text
+			previous.markdownText += part.markdownText
 			previous.indexes = append(previous.indexes, part.indexes...)
 		} else {
 			parts = append(parts, part)
@@ -534,7 +539,7 @@ func plan(chain message.Chain, to, scene string) ([]sendPart, *errcode.Error) {
 			return nil, errcode.Unsupported.New("QQ keyboard requires final text or Markdown content")
 		}
 		if !last.markdown {
-			last.text = escapeMarkdown(last.text)
+			last.text = last.markdownText
 			last.markdown = true
 		}
 		last.keyboard = keyboard
