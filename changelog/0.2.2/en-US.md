@@ -2,7 +2,7 @@
 
 ## Fixed
 
-- Use QQ's current text interaction protocol for mentions, fixing replies that displayed raw `<@OpenID>` text. Plain text, text entities, and messages with buttons preserve the correct mention markup.
+- Use QQ's current text interaction protocol for mentions and combine adjacent text into one Markdown message, fixing replies that displayed raw `<@OpenID>` text. Text entities and messages with buttons also preserve the correct mention markup.
 
 ## Added
 
