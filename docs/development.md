@@ -15,7 +15,7 @@ alonabot check .
 alonabot test .
 ```
 
-Add the Go bin directory to PATH. The SDK version is pinned in `go.mod`; Dependabot checks daily and opens `build/deps` PRs to upgrade it. CI builds the matching CLI using the pinned version.
+Add the Go bin directory to PATH. The SDK version is pinned in `go.mod`; Dependabot checks daily and opens `build(deps): 升级 AlonaBot SDK` PRs to upgrade it. CI builds the matching CLI using the pinned version.
 
 The root [`.pre-commit-config.yaml`](../.pre-commit-config.yaml) runs `gofmt -w` and Core's [comment check](https://github.com/AlonaBot/AlonaBot/blob/main/scripts/commentcheck/main.go) on staged Go files at commit time (`-fix` corrects blank lines around step comments and reports numbering and doc-comment wording problems), then `golangci-lint run`. After installing [pre-commit](https://pre-commit.com/) and golangci-lint, run `pre-commit install` once in the repository root. When a hook modifies files the commit stops; review the changes, stage them and commit again. CI runs the same checks.
 
