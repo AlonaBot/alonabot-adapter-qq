@@ -1,7 +1,7 @@
 id: alonabot-adapter-qq
 name: QQ
 description: Official QQ Bot API adapter with messaging, media and buttons
-version: 0.2.2
+version: 0.2.3
 author: AlonaBot
 source: github.com/AlonaBot/alonabot-adapter-qq
 role: adapter

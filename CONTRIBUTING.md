@@ -4,22 +4,27 @@
 
 Follow the [coding standards](docs/coding-standards.md), synced from Core, and this repository's workflow. Use the [development guide](docs/development.md) for tools and checks. Larger behavior or data changes start with an Issue describing the use case and proposed result. Explain new dependencies and alternatives, then obtain explicit maintainer approval before adding them.
 
-The SDK version is pinned in `go.mod`; Dependabot checks daily and opens `build/deps` PRs to upgrade it.
+The SDK version is pinned in `go.mod`; Dependabot checks daily and opens `build(deps): 升级 AlonaBot SDK` PRs to upgrade it.
 
 ## Branches and commits
 
 Start from the latest `main`, with a focused branch such as `feat/greeting`, `fix/config` or `docs/usage`. Perform Git writes in an independent worktree; keep one coherent change per PR and preserve other contributors' work. Commits, pushes and releases follow the maintainer's explicit authorization.
 
-Every commit should contain a complete, reviewable change: keep affected callers, configuration, translations and documentation in sync, run the checks relevant to that change, and omit local records, credentials, runtime data and temporary tests. Use Simplified Chinese commit messages describing the change and necessary reason; a fixed type prefix is optional. Code comments and internal maintenance instructions also use Simplified Chinese. Logs, errors, identifiers and CLI output use English; public guides and changelogs have matching English and Simplified Chinese versions.
+Every commit should contain a complete, reviewable change: keep affected callers, configuration, translations and documentation in sync, run the checks relevant to that change, and omit local records, credentials, runtime data and temporary tests. Use Simplified Chinese commit messages describing the change and reason, following the PR conventions below. Code comments and internal maintenance instructions also use Simplified Chinese. Logs, errors, identifiers and CLI output use English; public guides and changelogs have matching English and Simplified Chinese versions.
 
 Commit only integration tests through real entry points. The existing `adapter_test.go` drives `New()` through real Core and a test Adapter. Local unit, boundary and temporary tests use ignored `*_local_test.go`; one-off scripts use ignored `tmp/test/`. A PR normally adds one main-path integration test; explain any additional tests and record the number of committed test lines added.
 
-## Open a PR
+## Submit a PR
 
-1. Target `main`. Use `type/scope: 中文摘要`, for example `fix/config: 修复问候配置读取`. Types: `feat`, `fix`, `docs`, `refactor`, `test`, `ci`, `build`, `chore`, `perf`, `revert`. Scope is a lowercase English module name, with optional hyphens.
-2. Fill out the [PR template](.github/PULL_REQUEST_TEMPLATE.md): change and reason, actual commands/platform/results, unrun checks with reasons, compatibility and risk. Link an Issue with `Closes #123` and check only statements supported by the change.
-3. Review the diff for scope and sensitive data. Sync usage, translations and `changelog/<version>/{en-US,zh-CN}.md` when behavior changes.
-4. Wait for checks on the current head and maintainer review. Apply feedback and rerun affected checks. Maintainers review and squash merge; maintainers control versions and releases.
+Commit messages, PR titles, and final squash messages follow the [Core contribution rules](https://github.com/AlonaBot/AlonaBot/blob/main/CONTRIBUTING.md).
+
+1. Use `type(scope): 中文摘要`, for example `fix(config): 修复配置读取`. Use a Conventional Commits type supported by Core. Name the actual module with lowercase English letters or digits, optionally joined by hyphens. Describe the technical change in Simplified Chinese and omit task numbers, model names, and tool attribution.
+2. For breaking changes, use `type(scope)!: 中文摘要` and a separate, non-empty `BREAKING CHANGE: impact and migration` line in the commit body, the PR compatibility section, and the final squash body.
+3. Target `main` and complete the [PR template](.github/PULL_REQUEST_TEMPLATE.md) with reasons, actual verification, compatibility, risks, and confirmations. State added committed test lines and local uncommitted test results. Link issues with `Closes #number`.
+4. [PR metadata](.github/workflows/pr-metadata.yml) validates the title, body, and every commit added relative to the base. It reads the trusted base and treats PR content and head Git objects only as data. Maintainers verify that confirmations match the changes.
+5. Validate the final squash message with `go run github.com/AlonaBot/AlonaBot/scripts/commitcheck <message-file>`. Merging to `main` requires current-head checks, an up-to-date branch, and resolved discussions. Squash is the only merge method, and protection also applies to administrators.
+
+Run `git config --local core.hooksPath scripts/hooks` at the repository root to enable commit message validation for this repository and its linked worktrees. Dependabot continues daily SDK updates; its commits and PRs follow the same rules.
 
 CI [Repository](.github/workflows/ci.yml) checks whitespace and paths, allowing public skills while rejecting personal notes and local tools. `Component checks` selects Go, component and offline checks by path. [PR metadata](.github/workflows/pr-metadata.yml) validates non-draft PR titles, sections and checklist; [PR triage](.github/workflows/pr-triage.yml) applies labels from trusted configuration, with no contributor code execution. Derived repository maintainers configure labels, optional assignees and branch protection.
 
