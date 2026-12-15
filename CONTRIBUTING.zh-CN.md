@@ -2,7 +2,7 @@
 
 [English](CONTRIBUTING.md)
 
-遵循同步自 Core 的[编码规范](docs/coding-standards.zh-CN.md)和本仓流程。工具与检查见[开发指南](docs/development.zh-CN.md)。较大的行为或数据改动先开 Issue 说明使用场景和预期结果。添加依赖前说明必要性和替代方案，取得维护者明确批准后再添加。
+遵循同步自 Core 的[编码规范](docs/agent/zh-CN/standards/README.md)和本仓流程。工具与检查见[开发指南](docs/agent/zh-CN/development/README.md)。较大的行为或数据改动先开 Issue 说明使用场景和预期结果。添加依赖前说明必要性和替代方案，取得维护者明确批准后再添加。
 
 SDK 版本固定在 `go.mod`，由 Dependabot 每天检查并开 `build(deps): 升级 AlonaBot SDK` PR 升级。
 
@@ -30,4 +30,4 @@ SDK 版本固定在 `go.mod`，由 Dependabot 每天检查并开 `build(deps): �
 
 Bug 报告附插件/SDK 版本、系统/架构、复现步骤、预期与实际行为及完整相关报错，并移除凭据和真实用户数据。漏洞通过[私密安全报告](https://github.com/AlonaBot/AlonaBot/security/advisories/new)提交；通用求助前往[讨论区](https://github.com/AlonaBot/AlonaBot/discussions)。派生仓库应按自身支持渠道更新联系链接。
 
-统一编码规则先在 Core 修改，仓库专用依赖与已批准例外写入编码规范文末。维护者流程见[发布指南](docs/releasing.zh-CN.md)。贡献采用 [MIT License](LICENSE)，按要求保留第三方版权声明。
+统一编码规则先在 Core 修改，仓库专用依赖与已批准例外写入编码规范文末。维护者流程见[发布指南](docs/agent/zh-CN/releasing.md)。贡献采用 [MIT License](LICENSE)，按要求保留第三方版权声明。

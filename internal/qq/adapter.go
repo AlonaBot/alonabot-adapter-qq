@@ -22,6 +22,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	"github.com/AlonaBot/AlonaBot/sdk/web"
+	"github.com/AlonaBot/alonabot-adapter-qq/internal/qq/outbound"
 )
 
 const adapterID = "qq"
@@ -81,7 +82,7 @@ func (a *Adapter) Registry() *adapter.Registry[*Instance] {
 		Support(message.StandardMarkdown.Key(), adapter.FormatPolicy{}).
 		Support(message.StandardQuote.Key(), adapter.FormatPolicy{}).
 		Support(message.StandardButtons.Key(), adapter.FormatPolicy{
-			ButtonLabelLimit: &message.TextLimit{Max: keyboardMaxLabelCharacters, Unit: message.TextUnicodeCodePoints},
+			ButtonLabelLimit: &message.TextLimit{Max: outbound.KeyboardMaxLabelCharacters, Unit: message.TextUnicodeCodePoints},
 		}).
 		Support(message.StandardImage.Key(), media).
 		Support(message.StandardVideo.Key(), media).
