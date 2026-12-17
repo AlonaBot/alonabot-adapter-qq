@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/AlonaBot/AlonaBot/sdk/adapter"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
 
@@ -150,7 +151,7 @@ func (i *instance) dispatch(ctx context.Context, p payload, raw []byte) error {
 				slog.Warn("QQ button callback acknowledgement failed", "instance_id", i.id, "error", i.client.safe(err))
 			}
 		}
-		if _, err := i.core.Deliver(ctx, event, encoded); err != nil {
+		if _, err := i.core.Emit(ctx, event, adapter.Cursor(encoded)); err != nil {
 			return err
 		}
 	} else if err := i.core.SaveCursor(ctx, encoded); err != nil {

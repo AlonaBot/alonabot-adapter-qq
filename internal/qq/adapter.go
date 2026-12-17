@@ -76,6 +76,8 @@ func (a *Adapter) Registry() *adapter.Registry[*Instance] {
 		message.SourceHTTPSURL, message.SourceMediaRef, message.SourceIncoming, message.SourceInlineBase64,
 	}}
 	return adapter.NewRegistry[*Instance](adapterID, a.metadata).
+		Support(message.StandardText.Key(), adapter.FormatPolicy{}).
+		Support(message.StandardMention.Key(), adapter.FormatPolicy{}).
 		Support(message.StandardMarkdown.Key(), adapter.FormatPolicy{}).
 		Support(message.StandardQuote.Key(), adapter.FormatPolicy{}).
 		Support(message.StandardButtons.Key(), adapter.FormatPolicy{
@@ -95,10 +97,10 @@ func (a *Adapter) RegisterHTTP(routes web.Registrar) {
 }
 
 // Start 校验凭证、验证账号并建立所选接收链路。
-func (a *Adapter) Start(ctx context.Context, req adapter.StartRequest, core adapter.Core) (*Instance, error) {
+func (a *Adapter) Start(ctx *adapter.Context) (*Instance, error) {
 	// 1. 解析账号配置并经 QQ API 验证身份；配置诊断省略凭据。
 	config := configuration{Mode: "webhook", GuildMessages: "mentions"}
-	if err := json.Unmarshal(req.ConfigJSON, &config); err != nil {
+	if err := json.Unmarshal(ctx.ConfigJSON, &config); err != nil {
 		return nil, errors.New("invalid QQ instance configuration JSON")
 	}
 	if config.AppID == "" || config.AppSecret == "" {
@@ -110,7 +112,7 @@ func (a *Adapter) Start(ctx context.Context, req adapter.StartRequest, core adap
 	if config.GuildMessages != "mentions" && config.GuildMessages != "all" {
 		return nil, errors.New("guild_messages must be mentions or all")
 	}
-	slog.Info("QQ instance is starting", "instance_id", req.InstanceID, "mode", config.Mode, "guild_messages", config.GuildMessages)
+	slog.Info("QQ instance is starting", "instance_id", ctx.InstanceID, "mode", config.Mode, "guild_messages", config.GuildMessages)
 
 	baseURL := apiURL
 	if config.Sandbox {
@@ -130,14 +132,14 @@ func (a *Adapter) Start(ctx context.Context, req adapter.StartRequest, core adap
 
 	// 2. 创建独立实例生命周期，恢复游标并建立 WebSocket 连接。
 	lifetime, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	i := &instance{owner: a, id: req.InstanceID, config: config, client: c, core: core, account: adapter.Account{ID: account.ID, DisplayName: account.Username}, ctx: lifetime, cancel: cancel, done: make(chan struct{}), key: signingKey(config.AppSecret)}
-	i.directory = filepath.Join(component.DataDir(ctx), "qq", fileKey(req.InstanceID), fileKey(config.AppID))
+	i := &instance{owner: a, id: ctx.InstanceID, config: config, client: c, core: ctx.Core, account: adapter.Account{ID: account.ID, DisplayName: account.Username}, ctx: lifetime, cancel: cancel, done: make(chan struct{}), key: signingKey(config.AppSecret)}
+	i.directory = filepath.Join(component.DataDir(ctx), "qq", fileKey(ctx.InstanceID), fileKey(config.AppID))
 	if err := os.MkdirAll(i.directory, 0700); err != nil {
 		cancel()
 		return nil, fmt.Errorf("create QQ instance state: %w", err)
 	}
-	if len(req.Cursor) > 0 {
-		if err := json.Unmarshal(req.Cursor, &i.cursor); err != nil {
+	if len(ctx.Cursor) > 0 {
+		if err := json.Unmarshal(ctx.Cursor, &i.cursor); err != nil {
 			cancel()
 			return nil, fmt.Errorf("decode QQ cursor: %w", err)
 		}
