@@ -1,0 +1,8 @@
+# QQ adapter maintenance
+
+[简体中文](../zh-CN/README.md)
+
+- The [public adapter](../../../qq.go) registers a separate instance for each account. Account credentials, reply sequence allocation and persistent receive state stay with the instance.
+- [Outbound planning](../../../internal/qq/outbound/) turns an SDK chain into ordered QQ operations without accessing account state, media storage or the network. Part indexes refer to the original chain; final message text can depend on instance-resolved image dimensions.
+- The [instance sender](../../../internal/qq/send.go) resolves reply context, obtains media, submits the operations and records receipts. An unknown delivery result is never automatically retried; local integration tests use a simulator rather than a live QQ account.
+- [Development and checks](development/README.md) · [Coding standards](standards/README.md) · [Releases](releasing.md)

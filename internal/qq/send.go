@@ -10,41 +10,44 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/AlonaBot/AlonaBot/sdk/adapter"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
+	"github.com/AlonaBot/alonabot-adapter-qq/internal/qq/outbound"
 )
 
 const (
 	// QQ 被动回复有效期为 5 分钟；超期上下文不继续用于被动发送。
 	replyWindow = 5 * time.Minute
 	// QQ file_data 直接上传上限为 5 MiB，较大媒体使用 Core 临时 URL。
-	directMediaMaxBytes        = 5 << 20
-	keyboardMaxRows            = 5
-	keyboardMaxColumns         = 5
-	keyboardMaxLabelCharacters = 10
+	directMediaMaxBytes = 5 << 20
+	messageTypeText     = 0
+	messageTypeMarkdown = 2
+	messageTypeMedia    = 7
 )
 
-type sendPart struct {
-	indexes   []uint32
-	text      string
-	markdown  bool
-	blocks    []markdownBlock // 图文编排在媒体准备阶段取得 URL 和尺寸。
-	imageIDs  []string        // 本次上传的 QQ 素材由发送结束时释放。
-	media     *message.MediaSource
-	filename  string
-	fileType  int
-	keyboard  map[string]any
-	reference string
+// preparedMedia 只保存实例解析出的媒体资源，不属于纯发送计划。
+type preparedMedia struct {
+	url      string
+	imageIDs []string
 }
 
+// mediaUploadRequest 保存 QQ 群和 C2C 素材上传负载，禁止上传时隐式发送消息。
+type mediaUploadRequest struct {
+	FileType    outbound.FileType `json:"file_type"`
+	SendMessage bool              `json:"srv_send_msg"`
+	URL         *string           `json:"url,omitempty"`
+	FileData    string            `json:"file_data,omitempty"`
+	Filename    string            `json:"file_name,omitempty"`
+}
+
+// pathID 将平台 ID 转义为一个路径片段。
 func pathID(id string) string { return url.PathEscape(id) }
 
+// messagePath 根据会话类别选择 QQ 的发消息端点。
 func messagePath(scene, id string) string {
 	switch scene {
 	case sceneGroup:
@@ -71,7 +74,7 @@ func (i *instance) SendChain(ctx context.Context, to string, chain message.Chain
 	if err != nil {
 		return result, errcode.InvalidArgument.New(err.Error())
 	}
-	parts, safe := plan(chain, to, scene)
+	parts, safe := outbound.Plan(chain, to, scene == sceneChannel || scene == sceneDM)
 	if safe != nil {
 		return result, safe
 	}
@@ -79,7 +82,7 @@ func (i *instance) SendChain(ctx context.Context, to string, chain message.Chain
 	// 准备阶段失败时仍返回已编译的完整计划；执行后由实际物理回执替换。
 	result.PartResults = make([]message.PartResult, len(parts))
 	for index, part := range parts {
-		result.PartResults[index] = message.PartResult{PartIndex: uint32(index), SegmentIndexes: part.indexes, Status: message.PartNotAttempted}
+		result.PartResults[index] = message.PartResult{PartIndex: uint32(index), SegmentIndexes: part.SegmentIndexes, Status: message.PartNotAttempted}
 	}
 
 	// 2. 串行读取被动回复上下文；后续发送未知也占用已分配的序号。
@@ -90,9 +93,9 @@ func (i *instance) SendChain(ctx context.Context, to string, chain message.Chain
 		return result, errcode.Internal.New(err.Error())
 	}
 	reply := latest
-	if parts[0].reference != "" {
+	if parts[0].Reference != "" {
 		reply = replyContext{}
-		if err := i.readSessionState(messageState, parts[0].reference, parts[0].reference, &reply, &reply.Session); err != nil {
+		if err := i.readSessionState(messageState, parts[0].Reference, parts[0].Reference, &reply, &reply.Session); err != nil {
 			if !errors.Is(err, os.ErrNotExist) {
 				return result, errcode.Internal.New(err.Error())
 			}
@@ -110,25 +113,25 @@ func (i *instance) SendChain(ctx context.Context, to string, chain message.Chain
 	}
 
 	// 3. 预取全部媒体来源；来源错误在产生 QQ 发送副作用前返回。
-	urls := make([]string, len(parts))
-	defer func() { i.cleanupMarkdownImages(ctx, parts, result) }()
+	media := make([]preparedMedia, len(parts))
+	defer func() { i.cleanupMarkdownImages(ctx, media, result) }()
 	for index, part := range parts {
 		if ctx.Err() != nil {
 			break
 		}
 		var address string
 		var err error
-		if len(part.blocks) > 0 {
-			parts[index].text, parts[index].imageIDs, err = i.renderMarkdownMessage(ctx, part.blocks)
-		} else if part.media == nil {
+		if len(part.Blocks) > 0 {
+			parts[index].Text, media[index].imageIDs, err = i.renderMarkdownMessage(ctx, part.Blocks)
+		} else if part.Media == nil {
 			continue
-		} else if (scene == sceneChannel || scene == sceneDM) && part.media.HTTPSURL == "" {
+		} else if (scene == sceneChannel || scene == sceneDM) && part.Media.HTTPSURL == "" {
 			continue
-		} else if part.media.InlineBase64 != "" {
-			if base64.StdEncoding.DecodedLen(len(part.media.InlineBase64)) > directMediaMaxBytes+2 {
+		} else if part.Media.InlineBase64 != "" {
+			if base64.StdEncoding.DecodedLen(len(part.Media.InlineBase64)) > directMediaMaxBytes+2 {
 				return result, errcode.Unsupported.New("QQ inline media exceeds 5 MiB; upload to Core media first")
 			}
-			decoded, err := base64.StdEncoding.DecodeString(part.media.InlineBase64)
+			decoded, err := base64.StdEncoding.DecodeString(part.Media.InlineBase64)
 			if err != nil {
 				return result, errcode.InvalidArgument.New("invalid inline media base64")
 			}
@@ -137,7 +140,7 @@ func (i *instance) SendChain(ctx context.Context, to string, chain message.Chain
 			}
 			continue
 		} else {
-			address, err = i.mediaURL(ctx, *part.media)
+			address, err = i.mediaURL(ctx, *part.Media)
 		}
 		if err != nil {
 			if code := errcode.Of(err); code != 0 {
@@ -149,7 +152,7 @@ func (i *instance) SendChain(ctx context.Context, to string, chain message.Chain
 			}
 			return result, errcode.FailedPrecondition.New(i.client.safe(err).Error())
 		}
-		urls[index] = address
+		media[index].url = address
 	}
 
 	// 4. 顺序执行物理操作，首次失败或取消后将剩余操作标为未尝试。
@@ -157,9 +160,9 @@ func (i *instance) SendChain(ctx context.Context, to string, chain message.Chain
 	var acceptedAt time.Time
 	var firstError *errcode.Error
 	for index, part := range parts {
-		receipt := message.PartResult{SegmentIndexes: part.indexes, Status: message.PartNotAttempted}
+		receipt := message.PartResult{SegmentIndexes: part.SegmentIndexes, Status: message.PartNotAttempted}
 		if firstError != nil {
-			receipts.MarkNotAttempted(part.indexes)
+			receipts.MarkNotAttempted(part.SegmentIndexes)
 			continue
 		}
 		if err := ctx.Err(); err != nil {
@@ -171,19 +174,19 @@ func (i *instance) SendChain(ctx context.Context, to string, chain message.Chain
 
 		body := map[string]any{}
 		if scene == sceneGroup || scene == sceneC2C {
-			body["msg_type"] = 0
+			body["msg_type"] = messageTypeText
 		}
-		if part.markdown {
-			body["markdown"] = map[string]string{"content": part.text}
-			body["msg_type"] = 2
-		} else if part.text != "" {
-			body["content"] = part.text
+		if part.Markdown {
+			body["markdown"] = map[string]string{"content": part.Text}
+			body["msg_type"] = messageTypeMarkdown
+		} else if part.Text != "" {
+			body["content"] = part.Text
 		}
-		if part.keyboard != nil {
-			body["keyboard"] = part.keyboard
+		if part.Keyboard != nil {
+			body["keyboard"] = part.Keyboard
 		}
-		if index == 0 && part.reference != "" && (scene == sceneChannel || scene == sceneDM) {
-			body["message_reference"] = map[string]any{"message_id": part.reference, "ignore_get_message_error": false}
+		if index == 0 && part.Reference != "" && (scene == sceneChannel || scene == sceneDM) {
+			body["message_reference"] = map[string]any{"message_id": part.Reference, "ignore_get_message_error": false}
 		}
 		if reply.MessageID != "" {
 			body["msg_id"] = reply.MessageID
@@ -214,24 +217,24 @@ func (i *instance) SendChain(ctx context.Context, to string, chain message.Chain
 		}
 		var sendErr error
 		attempted := false
-		if part.media != nil {
+		if part.Media != nil {
 			if scene == sceneGroup || scene == sceneC2C {
 				var uploaded struct {
 					FileInfo string `json:"file_info"`
 				}
 				uploadPath := strings.TrimSuffix(messagePath(scene, id), "/messages") + "/files"
-				upload := map[string]any{"file_type": part.fileType, "srv_send_msg": false}
-				if part.media.InlineBase64 != "" {
-					upload["file_data"] = part.media.InlineBase64
-					name := part.filename
+				upload := mediaUploadRequest{FileType: part.FileType}
+				if part.Media.InlineBase64 != "" {
+					upload.FileData = part.Media.InlineBase64
+					name := part.Filename
 					if name == "" {
 						name = "media"
 					}
-					upload["file_name"] = name
+					upload.Filename = name
 				} else {
-					upload["url"] = urls[index]
-					if part.filename != "" {
-						upload["file_name"] = part.filename
+					upload.URL = &media[index].url
+					if part.Filename != "" {
+						upload.Filename = part.Filename
 					}
 				}
 				sendErr = i.client.call(ctx, http.MethodPost, uploadPath, upload, &uploaded)
@@ -239,19 +242,19 @@ func (i *instance) SendChain(ctx context.Context, to string, chain message.Chain
 					sendErr = errors.New("QQ media upload response has no file_info")
 				}
 				if sendErr == nil {
-					body["msg_type"] = 7
+					body["msg_type"] = messageTypeMedia
 					body["media"] = map[string]string{"file_info": uploaded.FileInfo}
 				}
-			} else if urls[index] != "" {
-				body["image"] = urls[index]
+			} else if media[index].url != "" {
+				body["image"] = media[index].url
 			}
 		}
 		if sendErr == nil {
 			sendErr = ctx.Err()
 		}
 		if sendErr == nil {
-			if part.media != nil && (scene == sceneChannel || scene == sceneDM) && urls[index] == "" {
-				attempted, sendErr = i.sendImage(ctx, messagePath(scene, id), body, *part.media, &sent)
+			if part.Media != nil && (scene == sceneChannel || scene == sceneDM) && media[index].url == "" {
+				attempted, sendErr = i.sendImage(ctx, messagePath(scene, id), body, *part.Media, &sent)
 			} else {
 				attempted = true
 				sendErr = i.client.call(ctx, http.MethodPost, messagePath(scene, id), body, &sent)
@@ -267,7 +270,7 @@ func (i *instance) SendChain(ctx context.Context, to string, chain message.Chain
 				receipt.PlatformMessageIDs = []string{sent.ID}
 			}
 			acceptedAt = time.Now()
-			if part.keyboard != nil && sent.ID != "" {
+			if part.Keyboard != nil && sent.ID != "" {
 				if err := i.writeState(sidState+keyboardState, sent.ID, to); err != nil {
 					firstError = errcode.Internal.New(err.Error())
 					receipt.Error = firstError
@@ -409,157 +412,4 @@ func (i *instance) sendImage(ctx context.Context, path string, fields map[string
 	_ = input.CloseWithError(requestErr) // 平台提前拒绝时解除写协程的阻塞。
 	writeErr := <-done
 	return true, errors.Join(requestErr, writeErr, closeErr)
-}
-
-// plan 编译有序物理消息，保留回复、提及与按钮，并在发送前拒绝不支持的组合。
-func plan(chain message.Chain, to, scene string) ([]sendPart, *errcode.Error) {
-	var parts []sendPart
-	var reference string
-	var referenceIndex uint32
-	var keyboard map[string]any
-	var keyboardIndex uint32
-	for index, segment := range chain {
-		part := sendPart{indexes: []uint32{uint32(index)}}
-		blockStart := false
-		switch s := segment.(type) {
-		case message.TextSegment:
-			part.text = s.Text
-			if len(s.Entities) > 0 || s.MarkdownOrigin != (message.TextSegment{}).MarkdownOrigin {
-				var err error
-				part.text, err = renderText(s)
-				if err != nil {
-					return nil, errcode.Unsupported.New(err.Error())
-				}
-				part.markdown = true
-				blockStart = s.MarkdownOrigin != (message.TextSegment{}).MarkdownOrigin && markdownBlockPrefix(strings.SplitN(s.Text, "\n", 2)[0]) > 0
-			}
-		case message.MarkdownSegment:
-			part.text, part.markdown = s.Content, true
-		case message.MentionSegment:
-			part.text = renderMention(s.ExternalUserID)
-			part.markdown = true
-		case message.ImageSegment:
-			source := s.Source
-			part.media = &source
-			part.fileType = 1
-			part.text = s.Caption
-		case message.VideoSegment:
-			source := s.Source
-			part.media = &source
-			part.fileType = 2
-			part.text = s.Caption
-		case message.VoiceSegment:
-			source := s.Source
-			part.media = &source
-			part.fileType = 3
-			part.text = s.Caption
-		case message.FileSegment:
-			source := s.Source
-			part.media = &source
-			part.fileType = 4
-			part.text = s.Caption
-			part.filename = s.Filename
-		case message.ReferenceSegment:
-			if reference != "" {
-				return nil, errcode.InvalidArgument.New("QQ supports one reference per message")
-			}
-			session, id, err := message.ParseRef(s.Ref)
-			if err != nil {
-				return nil, errcode.InvalidArgument.New(err.Error())
-			}
-			if session != to {
-				return nil, errcode.InvalidArgument.New("QQ reference must belong to the same session")
-			}
-			reference, referenceIndex = id, uint32(index)
-			continue
-		case message.ButtonsSegment:
-			if keyboard != nil {
-				return nil, errcode.InvalidArgument.New("QQ supports one keyboard per message")
-			}
-			var safe *errcode.Error
-			keyboard, safe = renderKeyboard(s)
-			if safe != nil {
-				return nil, safe
-			}
-			keyboardIndex = uint32(index)
-			continue
-		default:
-			return nil, errcode.Unsupported.Errorf("QQ segment %T is not supported", segment)
-		}
-		if part.media != nil && (scene == sceneChannel || scene == sceneDM) && part.fileType != 1 {
-			return nil, errcode.Unsupported.New("QQ channel and channel DM endpoints support image attachments only")
-		}
-		if part.media == nil && part.text == "" {
-			continue
-		}
-		// 提及和相邻正文合并为同一条 Markdown，普通文本在提升格式前转义。
-		if part.media == nil && len(parts) > 0 && parts[len(parts)-1].media == nil {
-			previous := &parts[len(parts)-1]
-			if blockStart && !strings.HasSuffix(previous.text, "\n\n") {
-				previous.text += "\n\n"
-			}
-			if previous.markdown && !part.markdown {
-				part.text = escapeMarkdown(part.text)
-			} else if part.markdown && !previous.markdown {
-				previous.text = escapeMarkdown(previous.text)
-			}
-			previous.text += part.text
-			previous.markdown = previous.markdown || part.markdown
-			previous.indexes = append(previous.indexes, part.indexes...)
-		} else {
-			parts = append(parts, part)
-		}
-	}
-	parts = groupMarkdown(parts)
-	if len(parts) == 0 {
-		return nil, errcode.InvalidArgument.New("QQ message has no sendable content")
-	}
-	if reference != "" {
-		parts[0].reference = reference
-		parts[0].indexes = append(parts[0].indexes, referenceIndex)
-	}
-	if keyboard != nil {
-		last := &parts[len(parts)-1]
-		if last.media != nil {
-			return nil, errcode.Unsupported.New("QQ keyboard requires final text or Markdown content")
-		}
-		if !last.markdown {
-			last.text = escapeMarkdown(last.text)
-			last.markdown = true
-		}
-		last.keyboard = keyboard
-		last.indexes = append(last.indexes, keyboardIndex)
-	}
-	return parts, nil
-}
-
-func renderKeyboard(segment message.ButtonsSegment) (map[string]any, *errcode.Error) {
-	if len(segment.Rows) == 0 || len(segment.Rows) > keyboardMaxRows {
-		return nil, errcode.InvalidArgument.New("QQ keyboard requires 1 to 5 rows")
-	}
-	rows := make([]any, 0, len(segment.Rows))
-	for rowIndex, row := range segment.Rows {
-		if len(row) == 0 || len(row) > keyboardMaxColumns {
-			return nil, errcode.InvalidArgument.New("QQ keyboard row requires 1 to 5 buttons")
-		}
-		buttons := make([]any, 0, len(row))
-		for column, button := range row {
-			if button.Label == "" || utf8.RuneCountInString(button.Label) > keyboardMaxLabelCharacters {
-				return nil, errcode.InvalidArgument.New("QQ button label requires 1 to 10 characters")
-			}
-			actionType, data := 1, button.CoreToken
-			if button.URL != "" {
-				parsed, err := url.Parse(button.URL)
-				if err != nil || (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.Host == "" || parsed.User != nil {
-					return nil, errcode.InvalidArgument.New("QQ URL button requires an HTTP or HTTPS URL without user credentials")
-				}
-				actionType, data = 0, button.URL
-			} else if data == "" {
-				return nil, errcode.InvalidArgument.New("QQ callback button requires a Core token")
-			}
-			buttons = append(buttons, map[string]any{"id": strconv.Itoa(rowIndex) + "_" + strconv.Itoa(column), "render_data": map[string]any{"label": button.Label, "visited_label": button.Label, "style": 1}, "action": map[string]any{"type": actionType, "data": data, "permission": map[string]int{"type": 2}}})
-		}
-		rows = append(rows, map[string]any{"buttons": buttons})
-	}
-	return map[string]any{"content": map[string]any{"rows": rows}}, nil
 }

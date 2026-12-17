@@ -136,9 +136,9 @@ func markdownImageConfig(reader io.Reader) (image.Config, string, error) {
 }
 
 // cleanupMarkdownImages 释放本次上传的素材配额；投递结果未知时保留素材并记录待处理标识。
-func (i *instance) cleanupMarkdownImages(ctx context.Context, parts []sendPart, result *message.SendResult) {
-	for index, part := range parts {
-		for _, id := range part.imageIDs {
+func (i *instance) cleanupMarkdownImages(ctx context.Context, media []preparedMedia, result *message.SendResult) {
+	for index, prepared := range media {
+		for _, id := range prepared.imageIDs {
 			if result.PartResults[index].Status == message.PartUnknown {
 				slog.Warn("QQ Markdown image was retained because message delivery is unknown", "instance_id", i.id, "image_id", id)
 				continue

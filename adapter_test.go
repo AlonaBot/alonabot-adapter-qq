@@ -288,9 +288,17 @@ func run(ctx context.Context,mode string){
   expect(sent["msg_id"]==incoming["id"],"missing passive reply id: %v",sent)
   rows:=sent["keyboard"].(map[string]any)["content"].(map[string]any)["rows"].([]any)
   buttons:=rows[0].(map[string]any)["buttons"].([]any)
+  // 核对两种按钮的实际平台载荷，避免类型化后丢失 0 值或字段。
+  for j,want:=range []struct{label string; action float64}{{"确认",1},{"文档",0}} {
+   b:=buttons[j].(map[string]any)
+   render:=b["render_data"].(map[string]any)
+   act:=b["action"].(map[string]any)
+   expect(b["id"]==fmt.Sprintf("0_%d",j)&&render["label"]==want.label&&render["visited_label"]==want.label&&render["style"]==float64(1),"incorrect keyboard render payload: %v",b)
+   expect(act["type"]==want.action&&act["permission"].(map[string]any)["type"]==float64(2),"incorrect keyboard action payload: %v",b)
+  }
+  expect(buttons[1].(map[string]any)["action"].(map[string]any)["data"]=="https://example.com","URL button lost target: %v",buttons[1])
   token:=buttons[0].(map[string]any)["action"].(map[string]any)["data"].(string)
   expect(len(token)==43,"callback must carry Core token: %q",token)
-  expect(buttons[1].(map[string]any)["action"].(map[string]any)["type"]==float64(0),"URL button type is wrong")
 
   click:=map[string]any{"id":"click-"+scene,"application_id":"123","type":11,"scene":map[string]string{"group":"group","c2c":"c2c","guild":"guild","dm":"guild"}[scene],"timestamp":time.Now().UTC().Format(time.RFC3339Nano),"group_openid":"group","group_member_openid":"user","user_openid":"user","channel_id":"channel","data":map[string]any{"resolved":map[string]string{"button_data":token,"user_id":"user","message_id":sent["_test_message_id"].(string)}}}
   deliver(map[string]any{"op":0,"id":"INTERACTION_CREATE:click-"+scene,"t":"INTERACTION_CREATE","d":click})

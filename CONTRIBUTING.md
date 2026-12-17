@@ -2,7 +2,7 @@
 
 [简体中文](CONTRIBUTING.zh-CN.md)
 
-Follow the [coding standards](docs/coding-standards.md), synced from Core, and this repository's workflow. Use the [development guide](docs/development.md) for tools and checks. Larger behavior or data changes start with an Issue describing the use case and proposed result. Explain new dependencies and alternatives, then obtain explicit maintainer approval before adding them.
+Follow the [coding standards](docs/agent/en/standards/README.md), synced from Core, and this repository's workflow. Use the [development guide](docs/agent/en/development/README.md) for tools and checks. Larger behavior or data changes start with an Issue describing the use case and proposed result. Explain new dependencies and alternatives, then obtain explicit maintainer approval before adding them.
 
 The SDK version is pinned in `go.mod`; Dependabot checks daily and opens `build(deps): 升级 AlonaBot SDK` PRs to upgrade it.
 
@@ -32,4 +32,4 @@ CI [Repository](.github/workflows/ci.yml) checks whitespace and paths, allowing 
 
 Bug reports include plugin/SDK versions, OS/architecture, reproduction, expected and actual behavior, and full relevant errors. Remove credentials and real user data. Report vulnerabilities through [private security reporting](https://github.com/AlonaBot/AlonaBot/security/advisories/new); use the [discussion forum](https://github.com/AlonaBot/AlonaBot/discussions) for general questions. Derived repositories should update contact links for their own support channels.
 
-Shared coding rules change in Core first; repository-specific dependencies and approved exceptions go in the standards' final section. See [releasing](docs/releasing.md) for maintainer steps. Contributions are provided under the [MIT License](LICENSE); retain third-party notices where required.
+Shared coding rules change in Core first; repository-specific dependencies and approved exceptions go in the standards' final section. See [releasing](docs/agent/en/releasing.md) for maintainer steps. Contributions are provided under the [MIT License](LICENSE); retain third-party notices where required.
