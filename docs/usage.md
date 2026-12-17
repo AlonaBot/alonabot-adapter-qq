@@ -2,7 +2,7 @@
 
 [简体中文](usage.zh-CN.md)
 
-Create a bot in QQ's developer console, obtain its AppID/AppSecret, and configure sandbox members, API permissions and outbound IP allowlisting. QQ controls approval, buttons, proactive messaging and group message visibility. Since April 23, 2026, custom Markdown is available to all bots in groups and C2C chats; channels still require permission.
+QQ Adapter and Core must both use component protocol 3.0. Older components cannot run in the same Core session. Create a bot in QQ's developer console, obtain its AppID/AppSecret, and configure sandbox members, API permissions and outbound IP allowlisting. QQ controls approval, buttons, proactive messaging and group message visibility. Since April 23, 2026, custom Markdown is available to all bots in groups and C2C chats; channels still require permission.
 
 ## Configure an account
 

@@ -58,36 +58,6 @@ func messagePath(scene, id string) string {
 	}
 }
 
-// SendText 通过 QQ 整链发送流程独立发送文本并返回物理回执。
-func (i *instance) SendText(ctx context.Context, to string, segment message.TextSegment) (*message.SendResult, *errcode.Error) {
-	return i.SendChain(ctx, to, message.Chain{segment})
-}
-
-// SendMention 通过 QQ 整链发送流程独立发送提及并返回物理回执。
-func (i *instance) SendMention(ctx context.Context, to string, segment message.MentionSegment) (*message.SendResult, *errcode.Error) {
-	return i.SendChain(ctx, to, message.Chain{segment})
-}
-
-// SendImage 通过 QQ 整链发送流程独立发送图片并返回物理回执。
-func (i *instance) SendImage(ctx context.Context, to string, segment message.ImageSegment) (*message.SendResult, *errcode.Error) {
-	return i.SendChain(ctx, to, message.Chain{segment})
-}
-
-// SendVideo 通过 QQ 整链发送流程独立发送视频并返回物理回执。
-func (i *instance) SendVideo(ctx context.Context, to string, segment message.VideoSegment) (*message.SendResult, *errcode.Error) {
-	return i.SendChain(ctx, to, message.Chain{segment})
-}
-
-// SendVoice 通过 QQ 整链发送流程独立发送语音并返回物理回执。
-func (i *instance) SendVoice(ctx context.Context, to string, segment message.VoiceSegment) (*message.SendResult, *errcode.Error) {
-	return i.SendChain(ctx, to, message.Chain{segment})
-}
-
-// SendFile 通过 QQ 整链发送流程独立发送文件并返回物理回执。
-func (i *instance) SendFile(ctx context.Context, to string, segment message.FileSegment) (*message.SendResult, *errcode.Error) {
-	return i.SendChain(ctx, to, message.Chain{segment})
-}
-
 // SendChain 在首个平台请求前生成有序发送计划，逐项保留成功、拒绝或结果未知。
 func (i *instance) SendChain(ctx context.Context, to string, chain message.Chain) (*message.SendResult, *errcode.Error) {
 	// 1. 在调用 QQ 平台前解析目标、编译整链并建立实例操作。
