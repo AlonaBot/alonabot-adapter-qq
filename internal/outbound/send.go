@@ -23,6 +23,10 @@ import (
 const (
 	// QQ file_data 直接上传上限为 5 MiB，较大媒体使用 Core 临时 URL。
 	directMediaMaxBytes = 5 << 20
+	expiredMessageID    = 40034005
+	expiredReplyID      = 40034036
+	expiredEventID      = 40034026
+	replyLimitExceeded  = 40034128
 	messageTypeText     = 0
 	messageTypeMarkdown = 2
 	messageTypeMedia    = 7
@@ -69,11 +73,13 @@ type Sender struct {
 	InstanceID   string
 	SaveReply    func(protocol.ReplyContext) error
 	BindKeyboard func(string) error
+	IndexMessage func(session, index, id string) error
 }
 
-// Send 顺序执行已规划的消息，在请求前保存回复序号，在成功后绑定按钮。
+// Send 顺序执行已规划的消息，在请求前保存回复序号，在成功后保存引用索引和按钮绑定。
 func (s *Sender) Send(ctx context.Context, scene, id string, parts []Part, reply protocol.ReplyContext, result *message.SendResult) (*message.SendResult, *errcode.Error) {
 	to := result.Session
+	chat := scene == protocol.SceneGroup || scene == protocol.SceneC2C
 
 	// 1. 预取全部媒体来源；来源错误在产生 QQ 发送副作用前返回。
 	media := make([]preparedMedia, len(parts))
@@ -136,7 +142,7 @@ func (s *Sender) Send(ctx context.Context, scene, id string, parts []Part, reply
 		}
 
 		body := map[string]any{}
-		if scene == protocol.SceneGroup || scene == protocol.SceneC2C {
+		if chat {
 			body["msg_type"] = messageTypeText
 		}
 		if part.Markdown {
@@ -157,7 +163,8 @@ func (s *Sender) Send(ctx context.Context, scene, id string, parts []Part, reply
 		if reply.EventID != "" {
 			body["event_id"] = reply.EventID
 		}
-		if reply.MessageID != "" || reply.EventID != "" {
+		passive := reply.MessageID != "" || reply.EventID != ""
+		if passive {
 			reply.Sequence++
 			body["msg_seq"] = reply.Sequence
 			if err := s.SaveReply(reply); err != nil {
@@ -169,12 +176,15 @@ func (s *Sender) Send(ctx context.Context, scene, id string, parts []Part, reply
 			}
 		}
 		var sent struct {
-			ID string `json:"id"`
+			ID         string `json:"id"`
+			Extensions struct {
+				ReferenceIndex string `json:"ref_idx"`
+			} `json:"ext_info"`
 		}
 		var sendErr error
 		attempted := false
 		if part.Media != nil {
-			if scene == protocol.SceneGroup || scene == protocol.SceneC2C {
+			if chat {
 				var uploaded struct {
 					FileInfo string `json:"file_info"`
 				}
@@ -213,7 +223,23 @@ func (s *Sender) Send(ctx context.Context, scene, id string, parts []Part, reply
 				attempted, sendErr = s.sendImage(ctx, messagePath(scene, id), body, *part.Media, &sent)
 			} else {
 				attempted = true
-				sendErr = s.Client.Call(ctx, http.MethodPost, messagePath(scene, id), body, &sent)
+				path := messagePath(scene, id)
+				sendErr = s.Client.Call(ctx, http.MethodPost, path, body, &sent)
+				if chat && passive && replyExhausted(sendErr) {
+					// 只切换消息提交方式，保留已上传的 file_info 和整条链的发送顺序。
+					reply.At = time.Time{}
+					if err := s.SaveReply(reply); err != nil {
+						firstError = errcode.Internal.New(s.Client.Safe(errors.Join(sendErr, err)).Error())
+						receipt.Status, receipt.Error = message.PartRejected, firstError
+						receipts.Add(receipt)
+						continue
+					}
+					reply = protocol.ReplyContext{}
+					delete(body, "msg_id")
+					delete(body, "event_id")
+					delete(body, "msg_seq")
+					sendErr = s.Client.Call(ctx, http.MethodPost, path, body, &sent)
+				}
 			}
 		}
 		if sendErr != nil {
@@ -222,13 +248,18 @@ func (s *Sender) Send(ctx context.Context, scene, id string, parts []Part, reply
 		} else {
 			receipt.Status = message.PartAccepted
 			receipt.MessageIDsUnavailable = sent.ID == ""
+			acceptedAt = time.Now()
 			if sent.ID != "" {
 				receipt.PlatformMessageIDs = []string{sent.ID}
-			}
-			acceptedAt = time.Now()
-			if part.Keyboard != nil && sent.ID != "" {
-				if err := s.BindKeyboard(sent.ID); err != nil {
-					firstError = errcode.Internal.New(err.Error())
+				var stateErr error
+				if chat {
+					stateErr = s.IndexMessage(to, sent.Extensions.ReferenceIndex, sent.ID)
+				}
+				if part.Keyboard != nil {
+					stateErr = errors.Join(stateErr, s.BindKeyboard(sent.ID))
+				}
+				if stateErr != nil {
+					firstError = errcode.Internal.New(stateErr.Error())
 					receipt.Error = firstError
 				}
 			}
@@ -236,12 +267,25 @@ func (s *Sender) Send(ctx context.Context, scene, id string, parts []Part, reply
 		receipts.Add(receipt)
 	}
 
-	// 3. 汇总已确认消息 ID、原始片段下标和首个错误；已发送但绑定落盘失败计为部分成功。
+	// 3. 汇总已确认消息 ID、原始片段下标和首个错误；已发送但状态落盘失败计为部分成功。
 	result, safe := receipts.Result(acceptedAt, nil)
 	if safe != nil && result.Status == message.SendAccepted {
 		result.Status = message.SendPartial
 	}
 	return result, safe
+}
+
+// replyExhausted 只接受明确的被动回复拒绝，5xx 即使带业务码也保留结果未知。
+func replyExhausted(err error) bool {
+	var rejection *client.APIError
+	if !errors.As(err, &rejection) || rejection.Status >= http.StatusInternalServerError {
+		return false
+	}
+	switch rejection.Code {
+	case expiredMessageID, expiredReplyID, expiredEventID, replyLimitExceeded:
+		return true
+	}
+	return false
 }
 
 // sendError 根据 QQ 响应、取消状态和消息请求是否发起分类错误，保留脱敏后的平台原文。
@@ -256,7 +300,7 @@ func sendError(c *client.Client, err error, attempted bool) (*errcode.Error, mes
 	}
 	if errors.As(err, &rejected) {
 		// QQ 5xx 无法证明业务未执行，保留 UNKNOWN，4xx 或明确业务拒绝记 REJECTED。
-		if rejected.Status < 500 {
+		if rejected.Status < http.StatusInternalServerError {
 			status = message.PartRejected
 			code = errcode.FailedPrecondition
 		}

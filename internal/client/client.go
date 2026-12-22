@@ -16,9 +16,9 @@ import (
 )
 
 const (
-	apiURL     = "https://api.sgroup.qq.com"
+	apiURL     = "https://api.bot.qq.com"
 	sandboxURL = "https://sandbox.api.sgroup.qq.com"
-	tokenURL   = "https://bots.qq.com/app/getAppAccessToken"
+	tokenURL   = apiURL + "/app/getAppAccessToken"
 )
 
 // Client 独占一个账号的令牌；刷新锁避免并发请求分别刷新同一凭证。
@@ -43,12 +43,12 @@ func New(appID, secret string, sandbox bool) *Client {
 // APIError 保留 QQ 原始错误体与 trace，发送层据此区分明确拒绝与结果未知。
 type APIError struct {
 	Status      int
-	code        int
+	Code        int
 	Body, Trace string
 }
 
 func (e *APIError) Error() string {
-	return fmt.Sprintf("QQ API HTTP %d code %d trace %s: %s", e.Status, e.code, e.Trace, e.Body)
+	return fmt.Sprintf("QQ API HTTP %d code %d trace %s: %s", e.Status, e.Code, e.Trace, e.Body)
 }
 
 // Safe 过滤错误中的账号凭据。
@@ -133,7 +133,9 @@ func (c *Client) Request(ctx context.Context, method, address, token, contentTyp
 		return err
 	}
 	var envelope struct {
-		Code int `json:"code"`
+		Code      int    `json:"code"`
+		ErrorCode int    `json:"err_code"`
+		Trace     string `json:"trace_id"`
 	}
 	if len(encoded) > 0 {
 		if err := json.Unmarshal(encoded, &envelope); err != nil {
@@ -142,8 +144,15 @@ func (c *Client) Request(ctx context.Context, method, address, token, contentTyp
 			}
 		}
 	}
+	if envelope.ErrorCode != 0 {
+		envelope.Code = envelope.ErrorCode
+	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 || envelope.Code != 0 {
-		return &APIError{Status: response.StatusCode, code: envelope.Code, Body: string(encoded), Trace: response.Header.Get("X-Tps-Trace-Id")}
+		trace := response.Header.Get("X-Tps-Trace-Id")
+		if trace == "" {
+			trace = envelope.Trace
+		}
+		return &APIError{Status: response.StatusCode, Code: envelope.Code, Body: string(encoded), Trace: trace}
 	}
 	if out != nil {
 		if err := json.Unmarshal(encoded, out); err != nil {

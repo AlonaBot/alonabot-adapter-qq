@@ -10,10 +10,12 @@ import (
 )
 
 const (
-	replyState    = "reply"
-	messageState  = "message"
-	keyboardState = "keyboard"
-	sidState      = "sid-"
+	indexSeparator = "\x00"
+	indexState     = "index"
+	replyState     = "reply"
+	messageState   = "message"
+	keyboardState  = "keyboard"
+	sidState       = "sid-"
 )
 
 var previousSessionUnescape = strings.NewReplacer("%25", "%", "%23", "#")
@@ -46,4 +48,24 @@ func (i *instance) readSessionState(prefix, key, previousKey string, value any, 
 	// 3. 保存新记录。
 	*session = sid
 	return i.writeState(sidState+prefix, key, value)
+}
+
+// lookupMessage 等待发送回执落盘，缺失的索引表示该会话中没有可恢复的引用。
+func (i *instance) lookupMessage(session, index string) (string, error) {
+	i.sendMu.Lock()
+	defer i.sendMu.Unlock()
+	var id string
+	err := i.readState(indexState, session+indexSeparator+index, &id)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	return id, err
+}
+
+// indexMessage 在调用方持有 sendMu 时保存当前会话的消息索引。
+func (i *instance) indexMessage(session, index, id string) error {
+	if index == "" || strings.HasPrefix(index, "TMP_") {
+		return nil
+	}
+	return i.writeState(indexState, session+indexSeparator+index, id)
 }

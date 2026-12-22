@@ -106,7 +106,17 @@ func New() *sdk.Plugin {
  reply:=send.Options{ReplyConfig:true}
  p.OnMessage().Handle(func(c *sdk.MessageContext) (handlerErr error) {
   defer func(){if handlerErr!=nil {Failures<-handlerErr}}()
-  if c.Text()=="inline" {_,err:=c.Send(message.Image(message.MediaSource{InlineBase64:"UVEtbWVkaWE="}),reply);return err}
+  if c.Text()=="quote" {
+   chain:=c.Event().Message.Chain
+   if len(chain)!=2 {return fmt.Errorf("unexpected quote chain: %v",chain)}
+   ref,ok:=chain[1].(message.ReferenceSegment);if !ok{return fmt.Errorf("missing quote: %v",chain)}
+   session,id,err:=message.ParseRef(ref.Ref);if err!=nil{return err};if session!=c.Event().Session{return fmt.Errorf("wrong quote session: %s",session)}
+   return c.Reply(id)
+  }
+  if c.Text()=="inline" {
+   if _,err:=c.Send(message.Text("reject"),reply);err==nil{return fmt.Errorf("HTTP 200 with err_code was accepted")}
+   _,err:=c.Send(message.Image(message.MediaSource{InlineBase64:"UVEtbWVkaWE="}),reply);return err
+  }
   if c.Text()=="upload" {ref,err:=media.Upload(c,bytes.NewReader([]byte("QQ-media")),"image/png");if err!=nil{return err};_,err=c.Send(message.Image(ref.Source()),reply);return err}
   if c.Text()=="mixed" {
    var picture bytes.Buffer;if err:=png.Encode(&picture,image.NewRGBA(image.Rect(0,0,2,3)));err!=nil{return err}
@@ -161,10 +171,11 @@ import (
 type transport struct { target string; core string; base http.RoundTripper }
 func (t transport) RoundTrip(r *http.Request) (*http.Response,error) {
  clone:=r.Clone(r.Context()); address:=*r.URL;clone.URL=&address
- if address.Host=="api.sgroup.qq.com" || address.Host=="bots.qq.com" || address.Host=="media.qq.example" {
+ if address.Host=="api.bot.qq.com" || address.Host=="media.qq.example" {
   clone.URL.Scheme="http";clone.URL.Host=strings.TrimPrefix(t.target,"http://")
  }
  if address.Host=="core.qq.example" {clone.URL.Scheme="http";clone.URL.Host=t.core}
+ if clone.URL.Scheme=="https" {return nil,fmt.Errorf("unexpected HTTPS host: %s",r.URL.Host)}
  return t.base.RoundTrip(clone)
 }
 func check(err error) {if err!=nil {panic(err)}}
@@ -203,6 +214,7 @@ func run(ctx context.Context,mode string){
    for {_,raw,err:=c.Read(ctx);if err!=nil{return};var p map[string]any;check(json.Unmarshal(raw,&p));if p["op"]==float64(1){writeWS(ctx,c,map[string]any{"op":11,"d":nil})}}
   case strings.HasPrefix(r.URL.Path,"/interactions/"):
    expect(r.Method=="PUT","wrong interaction method")
+   if r.URL.Path=="/interactions/menu" {sends<-map[string]any{"ack":"menu"}}
    jsonResponse(w,map[string]any{})
   case r.URL.Path=="/attachment":
    w.Header().Set("Content-Length","8");_,err:=io.WriteString(w,"QQ-media");check(err)
@@ -236,7 +248,9 @@ func run(ctx context.Context,mode string){
     }
    }
    mu.Lock();captured=append(captured,body);id:=fmt.Sprint(len(captured));mu.Unlock()
-   jsonResponse(w,map[string]string{"id":id})
+   if body["content"]=="reject" {jsonResponse(w,map[string]int{"err_code":40034006});return}
+   if body["msg_id"]=="inline" {jsonResponse(w,map[string]int{"code":11241,"err_code":40034128});sends<-body;return}
+   jsonResponse(w,map[string]any{"id":id,"ext_info":map[string]string{"ref_idx":"REFIDX_"+id+"=="}})
    body["_test_message_id"]=id
    sends<-body
   default:panic("unexpected QQ request: "+r.URL.Path)
@@ -277,6 +291,7 @@ func run(ctx context.Context,mode string){
  for index,scene:=range []string{"group","c2c","guild","dm"} {
   kind:=map[string]string{"group":"GROUP_AT_MESSAGE_CREATE","c2c":"C2C_MESSAGE_CREATE","guild":"AT_MESSAGE_CREATE","dm":"DIRECT_MESSAGE_CREATE"}[scene]
   incoming:=map[string]any{"id":fmt.Sprint("incoming-",index),"content":"hello","timestamp":time.Now().UTC().Format(time.RFC3339Nano),"author":map[string]string{"id":"user","member_openid":"user","user_openid":"user"},"group_openid":"group","channel_id":"channel","guild_id":"dm"}
+  if scene=="c2c" {incoming["message_scene"]=map[string]any{"ext":[]string{"msg_idx=REFIDX_incoming=="}}}
   event:=map[string]any{"op":0,"id":"message-"+scene,"t":kind,"d":incoming}
   deliver(event)
   sent:=waitSend()
@@ -301,10 +316,25 @@ func run(ctx context.Context,mode string){
   expect(len(token)==43,"callback must carry Core token: %q",token)
 
   click:=map[string]any{"id":"click-"+scene,"application_id":"123","type":11,"scene":map[string]string{"group":"group","c2c":"c2c","guild":"guild","dm":"guild"}[scene],"timestamp":time.Now().UTC().Format(time.RFC3339Nano),"group_openid":"group","group_member_openid":"user","user_openid":"user","channel_id":"channel","data":map[string]any{"resolved":map[string]string{"button_data":token,"user_id":"user","message_id":sent["_test_message_id"].(string)}}}
+  if scene=="c2c" {
+   // 携带有效按钮令牌，误交付菜单会在正常按钮回复之前产生额外消息。
+   click["type"],click["id"]=12,"menu"
+   deliver(map[string]any{"op":0,"id":"menu-event","t":"INTERACTION_CREATE","d":click})
+   expect(waitSend()["ack"]=="menu","missing menu acknowledgement")
+   click["type"],click["id"]=11,"click-"+scene
+  }
   deliver(map[string]any{"op":0,"id":"INTERACTION_CREATE:click-"+scene,"t":"INTERACTION_CREATE","d":click})
   reply:=waitSend()
   expect(reply["content"]=="selected:user","button did not reach typed plugin handler: %v",reply)
   expect(reply["event_id"]=="INTERACTION_CREATE:click-"+scene,"button reply lost gateway event id: %v",reply)
+  if scene=="c2c" {
+   botID:=sent["_test_message_id"].(string)
+   for _,want:=range []struct{index,id string}{{"incoming",incoming["id"].(string)},{botID,botID}} {
+    id:="quote-"+want.index
+    deliver(map[string]any{"op":0,"id":id,"t":kind,"d":map[string]any{"id":id,"content":"quote","timestamp":time.Now(),"author":incoming["author"],"message_scene":map[string]any{"ext":[]string{"ref_msg_idx=REFIDX_"+want.index+"=="}}}})
+    expect(waitSend()["content"]==want.id,"wrong quote target for %s",id)
+   }
+  }
   // 重放相同平台事件，下一条消息的回执必须先于任何重复业务回复。
   deliver(event)
  }
@@ -320,7 +350,8 @@ func run(ctx context.Context,mode string){
  deliver(map[string]any{"op":0,"id":"uploaded-media","t":"GROUP_MESSAGE_CREATE","d":map[string]any{"id":"uploaded","content":"upload","timestamp":time.Now().UTC().Format(time.RFC3339Nano),"author":map[string]string{"member_openid":"user"},"group_openid":"group"}})
  uploaded:=waitSend();expect(uploaded["msg_type"]==float64(7),"uploaded Core media send failed: %v",uploaded)
  deliver(map[string]any{"op":0,"id":"inline-media","t":"C2C_MESSAGE_CREATE","d":map[string]any{"id":"inline","content":"inline","timestamp":time.Now().UTC().Format(time.RFC3339Nano),"author":map[string]string{"user_openid":"user"}}})
- direct:=waitSend();expect(direct["msg_type"]==float64(7),"inline media send failed: %v",direct)
+ direct:=waitSend();expect(direct["msg_type"]==float64(7) && direct["msg_id"]=="inline" && direct["msg_seq"]!=nil,"invalid passive send: %v",direct)
+ active:=waitSend();expect(active["msg_id"]==nil && active["msg_seq"]==nil && active["event_id"]==nil && active["media"].(map[string]any)["file_info"]=="direct-file-info","invalid proactive send: %v",active)
  for _,scene:=range []string{"group","c2c","guild","dm"} {
   kind:=map[string]string{"group":"GROUP_MESSAGE_CREATE","c2c":"C2C_MESSAGE_CREATE","guild":"AT_MESSAGE_CREATE","dm":"DIRECT_MESSAGE_CREATE"}[scene]
   deliver(map[string]any{"op":0,"id":"mixed-"+scene,"t":kind,"d":map[string]any{"id":"mixed-"+scene,"content":"mixed","timestamp":time.Now().UTC().Format(time.RFC3339Nano),"author":map[string]string{"id":"user","member_openid":"user","user_openid":"user"},"group_openid":"group","channel_id":"channel","guild_id":"dm"}})

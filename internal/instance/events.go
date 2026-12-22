@@ -10,7 +10,6 @@ import (
 	"os"
 
 	"github.com/AlonaBot/AlonaBot/sdk/adapter"
-	"github.com/AlonaBot/AlonaBot/sdk/message"
 	"github.com/AlonaBot/alonabot-adapter-qq/internal/inbound"
 	"github.com/AlonaBot/alonabot-adapter-qq/internal/protocol"
 )
@@ -36,6 +35,7 @@ type cursor struct {
 // dispatch 串行准入事件；磁盘 ID 日志避免重放时重复执行插件副作用。
 // 日志在 Core 接纳后落盘，进程在两个提交点之间崩溃时保持至少一次交付语义。
 func (i *instance) dispatch(ctx context.Context, p protocol.Payload, raw []byte) error {
+	// 1. 串行转换事件，恢复频道私信的按钮绑定。
 	i.receiveMu.Lock()
 	defer i.receiveMu.Unlock()
 	if err := i.ctx.Err(); err != nil {
@@ -44,11 +44,11 @@ func (i *instance) dispatch(ctx context.Context, p protocol.Payload, raw []byte)
 	if p.Sequence != nil && i.config.Mode == "websocket" && i.cursor.Sequence != nil && *p.Sequence <= *i.cursor.Sequence {
 		return nil
 	}
-	event, reply, err := inbound.Convert(p, raw, i.id, i.account.ID, i.config.AppID, i.key)
+	event, reply, err := inbound.Convert(p, raw, i.id, i.account.ID, i.config.AppID, i.key, i.lookupMessage)
 	if err != nil {
 		return err
 	}
-	if event == nil {
+	if reply == nil {
 		return i.saveSequence(ctx, p.Sequence)
 	}
 	// 频道私信复用 guild 互动载荷，原消息绑定恢复实际会话。
@@ -71,7 +71,11 @@ func (i *instance) dispatch(ctx context.Context, p protocol.Payload, raw []byte)
 		}
 	}
 
-	key := event.SourceEventID
+	// 2. 应答与交付共用事件去重记录，重推只推进游标。
+	key := reply.EventID
+	if event != nil {
+		key = event.SourceEventID
+	}
 	if _, err := os.Stat(i.statePath("event", key)); err == nil {
 		return i.saveSequence(ctx, p.Sequence)
 	} else if !errors.Is(err, os.ErrNotExist) {
@@ -85,25 +89,29 @@ func (i *instance) dispatch(ctx context.Context, p protocol.Payload, raw []byte)
 	if err != nil {
 		return err
 	}
+
+	// 3. 保存会话状态后应答互动，快捷菜单只提交游标。
 	if event != nil {
-		// 先保存回复上下文，Core 在 Deliver 返回前即可调度自动回复。
-		if reply != nil {
-			i.sendMu.Lock()
-			err = i.writeState(sidState+replyState, event.Session, reply)
-			if err == nil && reply.MessageID != "" {
-				err = i.writeState(sidState+messageState, reply.MessageID, reply)
-			}
-			i.sendMu.Unlock()
-			if err != nil {
-				return err
-			}
+		// Core 在 Emit 返回前即可调度自动回复，先保存回复凭据和引用索引。
+		i.sendMu.Lock()
+		err = i.writeState(sidState+replyState, event.Session, reply)
+		if err == nil && reply.MessageID != "" {
+			err = i.writeState(sidState+messageState, reply.MessageID, reply)
 		}
-		if event.Type == "button.clicked" {
-			callback := event.Payload.(*message.ButtonClickedPayload)
-			if err := i.client.Call(ctx, http.MethodPut, "/interactions/"+url.PathEscape(callback.CallbackID), map[string]int{"code": 0}, nil); err != nil {
-				slog.Warn("QQ button callback acknowledgement failed", "instance_id", i.id, "error", i.client.Safe(err))
-			}
+		if err == nil {
+			err = i.indexMessage(event.Session, reply.MessageIndex, reply.MessageID)
 		}
+		i.sendMu.Unlock()
+		if err != nil {
+			return err
+		}
+	}
+	if reply.CallbackID != "" {
+		if err := i.client.Call(ctx, http.MethodPut, "/interactions/"+url.PathEscape(reply.CallbackID), map[string]int{"code": 0}, nil); err != nil {
+			slog.Warn("QQ interaction acknowledgement failed", "instance_id", i.id, "error", i.client.Safe(err))
+		}
+	}
+	if event != nil {
 		if _, err := i.core.Emit(ctx, event, adapter.Cursor(encoded)); err != nil {
 			return err
 		}
