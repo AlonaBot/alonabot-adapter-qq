@@ -123,7 +123,7 @@ func (a *Adapter) Start(ctx *adapter.Context) (*Instance, error) {
 		Username string `json:"username"`
 	}
 	if err := c.Call(ctx, http.MethodGet, "/users/@me", nil, &account); err != nil {
-		return nil, c.Safe(err)
+		return nil, startError(c, err)
 	}
 	if account.ID == "" {
 		return nil, errors.New("QQ account response has no id")
@@ -149,7 +149,7 @@ func (a *Adapter) Start(ctx *adapter.Context) (*Instance, error) {
 		connection, err = i.connect(ctx)
 		if err != nil {
 			cancel()
-			return nil, c.Safe(err)
+			return nil, startError(c, err)
 		}
 	}
 
@@ -172,6 +172,15 @@ func (a *Adapter) Start(ctx *adapter.Context) (*Instance, error) {
 		slog.Info("QQ webhook instance is ready and waiting for signed callbacks", "instance_id", i.id, "path", webhookPath+i.id)
 	}
 	return i, nil
+}
+
+// startError 过滤凭据并区分启动失败的原因。QQ 明确拒绝时返回权限错误，其余情况由 Core 等待平台恢复后重试。
+func startError(c *client.Client, err error) error {
+	code := errcode.Unavailable
+	if rejected, ok := errors.AsType[*client.APIError](err); ok && rejected.Status < http.StatusInternalServerError && rejected.Status != http.StatusTooManyRequests {
+		code = errcode.PermissionDenied
+	}
+	return code.New(c.Safe(err).Error())
 }
 
 // Account 返回由 QQ API 验证的机器人身份。
