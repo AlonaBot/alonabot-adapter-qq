@@ -2,7 +2,7 @@
 
 ## 新增
 
-- 可以脱离 Core 直接运行：`go run ./cmd/alonabot-adapter-qq` 读取工作目录的 `bot.json` 启动一个账号，把收到的事件打印到标准输出，并可通过 HTTP 发送消息；Go 程序也可以用 `embedded.New().Adapter(qq.New())` 嵌入本适配器。在代码中配置 Webhook 账号时须调用 `Listen`。见[独立运行](../../docs/development.zh-CN.md#独立运行)。 ([#10](https://github.com/AlonaBot/alonabot-adapter-qq/pull/10))
+- 可以脱离 Core 直接运行：`go run ./cmd/alonabot-adapter-qq` 读取工作目录的 `bot.json` 启动一个账号，把收到的事件打印到标准输出，并可通过 HTTP 发送消息；Go 程序也可以用 `embedded.New().Adapter(qq.New())` 嵌入本适配器。在代码中配置 Webhook 账号时须调用 `Listen`。见[独立运行](../../docs/agent/zh-CN/development.md#独立运行)。 ([#10](https://github.com/AlonaBot/alonabot-adapter-qq/pull/10))
 - 用 Core 0.6.0 构建后，适配器的日志自动归到对应的调用，可在管理端按调用查看。 ([#11](https://github.com/AlonaBot/alonabot-adapter-qq/pull/11), [Core #431](https://github.com/AlonaBot/AlonaBot/pull/431))
 
 ## 变更

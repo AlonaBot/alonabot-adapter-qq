@@ -38,7 +38,7 @@ alonabot install alonabot-adapter-qq
 alonabot install --source AlonaBot/alonabot-adapter-qq
 ```
 
-源码构建见[开发指南](docs/agent/zh-CN/development/README.md)。
+源码构建见[开发指南](docs/agent/zh-CN/development.md)。
 
 ## 配置
 
@@ -67,10 +67,10 @@ alonabot install --source AlonaBot/alonabot-adapter-qq
 
 [全部文档](docs/README.md)
 
-`qq.New()` 返回带有内嵌工程资源的适配器。独立运行时，将 `bot.json` 放在工作目录并在仓库根目录执行 `go run ./cmd/alonabot-adapter-qq`。[独立运行指南](docs/agent/zh-CN/development/README.md#独立运行)提供账号配置和消息发送示例。
+`qq.New()` 返回带有内嵌工程资源的适配器。独立运行时，将 `bot.json` 放在工作目录并在仓库根目录执行 `go run ./cmd/alonabot-adapter-qq`。[独立运行指南](docs/agent/zh-CN/development.md#独立运行)提供账号配置和消息发送示例。
 
-- [开发与验证](docs/agent/zh-CN/development/README.md) · [贡献指南](CONTRIBUTING.zh-CN.md)
-- [编码规范](docs/agent/zh-CN/standards/README.md) · [打包与发布](docs/agent/zh-CN/releasing.md)
+- [开发与验证](docs/agent/zh-CN/development.md) · [贡献指南](CONTRIBUTING.zh-CN.md)
+- [编码规范](docs/agent/zh-CN/standards.md) · [打包与发布](docs/agent/zh-CN/releasing.md)
 - [AlonaBot 文档站](https://alonabot.github.io/) · [Core 仓库](https://github.com/AlonaBot/AlonaBot)
 
 许可证：[MIT License](LICENSE)。

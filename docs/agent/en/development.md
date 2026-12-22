@@ -1,6 +1,6 @@
 # Develop the QQ adapter
 
-[简体中文](../../zh-CN/development/README.md)
+[简体中文](../zh-CN/development.md)
 
 ## Verify changes
 
@@ -20,7 +20,7 @@ alonabot test .
 
 Add the Go bin directory to PATH. The SDK version is pinned in `go.mod`; Dependabot checks daily and opens `build(deps): 升级 AlonaBot SDK` PRs to upgrade it. CI builds the matching CLI using the pinned version.
 
-The root [`.pre-commit-config.yaml`](../../../../.pre-commit-config.yaml) runs `gofmt -w` and Core's [comment check](https://github.com/AlonaBot/AlonaBot/blob/main/scripts/commentcheck/main.go) on staged Go files at commit time (`-fix` corrects blank lines around step comments and reports numbering and doc-comment wording problems), then `golangci-lint run`. After installing [pre-commit](https://pre-commit.com/) and golangci-lint, run `pre-commit install` once in the repository root. When a hook modifies files the commit stops; review the changes, stage them and commit again. CI runs the same checks.
+The root [`.pre-commit-config.yaml`](../../../.pre-commit-config.yaml) runs `gofmt -w` and Core's [comment check](https://github.com/AlonaBot/AlonaBot/blob/main/scripts/commentcheck/main.go) on staged Go files at commit time (`-fix` corrects blank lines around step comments and reports numbering and doc-comment wording problems), then `golangci-lint run`. After installing [pre-commit](https://pre-commit.com/) and golangci-lint, run `pre-commit install` once in the repository root. When a hook modifies files the commit stops; review the changes, stage them and commit again. CI runs the same checks.
 
 ## Directory layout
 
@@ -75,7 +75,7 @@ When you supply the account in code with `adapter.NewBot(qq.New()).Instance(...)
 
 ## Live testing and cross-compilation
 
-Configure a test account using [usage](../../../guide/en/usage.md), then run:
+Configure a test account using [usage](../../guide/en/usage.md), then run:
 
 ```fish
 alonabot run . --data-dir ./data
@@ -90,4 +90,4 @@ for target in linux/amd64 linux/arm64 windows/amd64 darwin/amd64 darwin/arm64
 end
 ```
 
-Cross-compilation proves builds only; live QQ behavior requires later testing. Inspect resources, relative links, changed scripts and `git diff --check` as applicable. Follow the [coding standards](../standards/README.md), [contribution workflow](../../../../CONTRIBUTING.md) and [component developer documentation](https://alonabot.github.io/).
+Cross-compilation proves builds only; live QQ behavior requires later testing. Inspect resources, relative links, changed scripts and `git diff --check` as applicable. Follow the [coding standards](standards.md), [contribution workflow](../../../CONTRIBUTING.md) and [component developer documentation](https://alonabot.github.io/).

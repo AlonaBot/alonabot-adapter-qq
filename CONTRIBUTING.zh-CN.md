@@ -2,7 +2,7 @@
 
 [English](CONTRIBUTING.md)
 
-遵循同步自 Core 的[编码规范](docs/agent/zh-CN/standards/README.md)和本仓流程。工具与检查见[开发指南](docs/agent/zh-CN/development/README.md)。较大的行为或数据改动先开 Issue 说明使用场景和预期结果。添加依赖前说明必要性和替代方案，取得维护者明确批准后再添加。
+遵循同步自 Core 的[编码规范](docs/agent/zh-CN/standards.md)和本仓流程。工具与检查见[开发指南](docs/agent/zh-CN/development.md)。较大的行为或数据改动先开 Issue 说明使用场景和预期结果。添加依赖前说明必要性和替代方案，取得维护者明确批准后再添加。
 
 SDK 版本固定在 `go.mod`，由 Dependabot 每天检查并开 `build(deps): 升级 AlonaBot SDK` PR 升级。
 

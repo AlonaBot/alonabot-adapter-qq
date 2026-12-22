@@ -2,7 +2,7 @@
 
 [简体中文](CONTRIBUTING.zh-CN.md)
 
-Follow the [coding standards](docs/agent/en/standards/README.md), synced from Core, and this repository's workflow. Use the [development guide](docs/agent/en/development/README.md) for tools and checks. Larger behavior or data changes start with an Issue describing the use case and proposed result. Explain new dependencies and alternatives, then obtain explicit maintainer approval before adding them.
+Follow the [coding standards](docs/agent/en/standards.md), synced from Core, and this repository's workflow. Use the [development guide](docs/agent/en/development.md) for tools and checks. Larger behavior or data changes start with an Issue describing the use case and proposed result. Explain new dependencies and alternatives, then obtain explicit maintainer approval before adding them.
 
 The SDK version is pinned in `go.mod`; Dependabot checks daily and opens `build(deps): 升级 AlonaBot SDK` PRs to upgrade it.
 

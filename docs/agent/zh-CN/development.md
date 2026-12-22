@@ -1,6 +1,6 @@
 # 开发 QQ 适配器
 
-[English](../../en/development/README.md)
+[English](../en/development.md)
 
 ## 验证改动
 
@@ -20,7 +20,7 @@ alonabot test .
 
 将 Go bin 目录加入 PATH。SDK 版本固定在 `go.mod`，由 Dependabot 每天检查并开 `build(deps): 升级 AlonaBot SDK` PR 升级；CI 使用固定版本构建匹配的 CLI。
 
-仓库根的 [`.pre-commit-config.yaml`](../../../../.pre-commit-config.yaml) 在提交时对暂存的 Go 文件运行 `gofmt -w` 与 Core 的[注释检查](https://github.com/AlonaBot/AlonaBot/blob/main/scripts/commentcheck/main.go)（`-fix` 自动补正 step 注释的空行，并报告编号与文档注释写法的问题），再运行 `golangci-lint run`。安装 [pre-commit](https://pre-commit.com/) 与 golangci-lint 后在仓库根执行一次 `pre-commit install`；钩子修改了文件时提交会中止，检查改动后重新暂存并提交。CI 运行同样的检查。
+仓库根的 [`.pre-commit-config.yaml`](../../../.pre-commit-config.yaml) 在提交时对暂存的 Go 文件运行 `gofmt -w` 与 Core 的[注释检查](https://github.com/AlonaBot/AlonaBot/blob/main/scripts/commentcheck/main.go)（`-fix` 自动补正 step 注释的空行，并报告编号与文档注释写法的问题），再运行 `golangci-lint run`。安装 [pre-commit](https://pre-commit.com/) 与 golangci-lint 后在仓库根执行一次 `pre-commit install`；钩子修改了文件时提交会中止，检查改动后重新暂存并提交。CI 运行同样的检查。
 
 ## 目录结构
 
@@ -75,7 +75,7 @@ curl -X POST http://127.0.0.1:8090/send \
 
 ## 联调和交叉构建
 
-按[使用指南](../../../guide/zh-CN/usage.md)配置测试账号，再运行：
+按[使用指南](../../guide/zh-CN/usage.md)配置测试账号，再运行：
 
 ```fish
 alonabot run . --data-dir ./data
@@ -90,4 +90,4 @@ for target in linux/amd64 linux/arm64 windows/amd64 darwin/amd64 darwin/arm64
 end
 ```
 
-交叉编译只验证构建；平台行为留待真实账号联调。资源检查、相对链接、修改脚本及 `git diff --check` 随改动核对。遵循[编码规范](../standards/README.md)、[贡献流程](../../../../CONTRIBUTING.zh-CN.md)与[组件开发文档](https://alonabot.github.io/)。
+交叉编译只验证构建；平台行为留待真实账号联调。资源检查、相对链接、修改脚本及 `git diff --check` 随改动核对。遵循[编码规范](standards.md)、[贡献流程](../../../CONTRIBUTING.zh-CN.md)与[组件开发文档](https://alonabot.github.io/)。

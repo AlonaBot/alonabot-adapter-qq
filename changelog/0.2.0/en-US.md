@@ -2,7 +2,7 @@
 
 ## Added
 
-- The adapter can run without Core: `go run ./cmd/alonabot-adapter-qq` reads `bot.json` from the working directory, starts one account, prints received events to standard output, and can send messages over HTTP. Go programs can also embed it with `embedded.New().Adapter(qq.New())`. Call `Listen` when a Webhook account is configured in code. See [Run standalone](../../docs/development.md#run-standalone). ([#10](https://github.com/AlonaBot/alonabot-adapter-qq/pull/10))
+- The adapter can run without Core: `go run ./cmd/alonabot-adapter-qq` reads `bot.json` from the working directory, starts one account, prints received events to standard output, and can send messages over HTTP. Go programs can also embed it with `embedded.New().Adapter(qq.New())`. Call `Listen` when a Webhook account is configured in code. See [Run standalone](../../docs/agent/en/development.md#run-standalone). ([#10](https://github.com/AlonaBot/alonabot-adapter-qq/pull/10))
 - When built with Core 0.6.0, adapter logs are attributed to the matching call and can be viewed per call in management clients. ([#11](https://github.com/AlonaBot/alonabot-adapter-qq/pull/11), [Core #431](https://github.com/AlonaBot/AlonaBot/pull/431))
 
 ## Changed
