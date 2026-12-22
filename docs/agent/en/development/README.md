@@ -10,6 +10,7 @@ Run from the repository root using the Go version in `go.mod`, managed locally w
 go mod download
 env GOTOOLCHAIN=(go env GOVERSION) go -C (go list -m -f '{{.Dir}}' github.com/AlonaBot/AlonaBot) install ./cmd/alonabot
 go build ./...
+./scripts/check-deps.sh
 go vet ./...
 golangci-lint run
 go test -race -count=1 ./...
@@ -21,12 +22,16 @@ Add the Go bin directory to PATH. The SDK version is pinned in `go.mod`; Dependa
 
 The root [`.pre-commit-config.yaml`](../../../../.pre-commit-config.yaml) runs `gofmt -w` and Core's [comment check](https://github.com/AlonaBot/AlonaBot/blob/main/scripts/commentcheck/main.go) on staged Go files at commit time (`-fix` corrects blank lines around step comments and reports numbering and doc-comment wording problems), then `golangci-lint run`. After installing [pre-commit](https://pre-commit.com/) and golangci-lint, run `pre-commit install` once in the repository root. When a hook modifies files the commit stops; review the changes, stage them and commit again. CI runs the same checks.
 
-## Source entry points
+## Directory layout
 
 - `qq.go`: public `New() adapter.Adapter[*Instance]`. It embeds `plugin.yaml`, `adapter_config_schema.json` and `assets/` for ordinary Go builds and embedded hosts. CLI-injected resources take precedence.
-- `internal/qq/`: account lifecycle, HTTP client, Webhook/WebSocket, events, media and send planning.
+- `internal/instance/` owns registration, configuration, lifecycle, Webhook and WebSocket reception, cursors, session state and send locking. It may use all four other internal packages.
+- `internal/inbound/` converts messages, attachments and button interactions into Core events. Its only internal dependency is `protocol`.
+- `internal/outbound/` plans messages, renders Markdown, prepares media, sends requests and builds receipts. It uses `client` and `protocol`.
+- `internal/client/` handles authentication, requests, downloads and error redaction. Its only allowed internal dependency is `protocol`.
+- `internal/protocol/` defines payloads and encodes and decodes file handles and session addresses. It has no other internal dependencies. Both `protocol` and `inbound` stay offline.
 - `cmd/alonabot-adapter-qq/`: runs one QQ account with `adapter.NewBot(qq.New()).Run()`.
-- `adapter_test.go`: generates an isolated library-mode app and probe plugin at runtime, exercising real Core/SDK, the HTTP proxy and a local QQ simulator for both transports, four scenes and callback routing.
+- `integration/adapter_test.go`: generates an isolated library-mode app and probe plugin at runtime, exercising real Core/SDK, the HTTP proxy and a local QQ simulator for both transports, four scenes and callback routing.
 
 The integration test requires the matching `alonabot` CLI, uses temporary data directories and never contacts real QQ. Ignored `*_local_test.go` files hold temporary unit/failure checks. Commit only cross-component integration tests; report committed test lines and local results in the PR.
 

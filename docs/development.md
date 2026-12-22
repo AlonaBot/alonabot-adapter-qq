@@ -2,9 +2,9 @@
 
 This document has moved to its [new location](agent/en/development/README.md).
 
-## Source entry points
+## Directory layout
 
-[Source entry points](agent/en/development/README.md#source-entry-points)
+[Directory layout](agent/en/development/README.md#directory-layout)
 
 ## Run standalone
 

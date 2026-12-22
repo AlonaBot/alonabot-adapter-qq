@@ -75,7 +75,7 @@ jobs:
           fi
           while IFS= read -r -d '' path; do
             case "$path" in
-              *.go|go.mod|go.sum|.golangci.yml|.github/workflows/ci.yml) has_go=true ;;
+              *.go|go.mod|go.sum|.golangci.yml|scripts/check-deps.sh|.github/workflows/ci.yml) has_go=true ;;
             esac
             case "$path" in
               plugin.yaml|*schema*.json|i18n/*|changelog/*|CHANGELOG*|*.go|go.mod|go.sum|scripts/*|.github/workflows/*) has_component=true ;;
@@ -111,6 +111,9 @@ jobs:
             printf '%s\n' "$unformatted"
             exit 1
           fi
+      - name: Check Go import boundaries
+        if: needs.repository.outputs.has_go == 'true'
+        run: ./scripts/check-deps.sh
       - name: Check comment format
         if: needs.repository.outputs.has_go == 'true'
         run: go run github.com/AlonaBot/AlonaBot/scripts/commentcheck .

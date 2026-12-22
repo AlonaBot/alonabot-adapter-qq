@@ -8,7 +8,7 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/sdk/adapter"
 	"github.com/AlonaBot/AlonaBot/sdk/component"
-	implementation "github.com/AlonaBot/alonabot-adapter-qq/internal/qq"
+	"github.com/AlonaBot/alonabot-adapter-qq/internal/instance"
 )
 
 //go:embed plugin.yaml adapter_config_schema.json assets
@@ -18,12 +18,12 @@ var projectFiles embed.FS
 const AdapterID = "qq"
 
 // componentAdapter 保持 CLI 查找注入资源时使用的工程入口包。
-type componentAdapter struct{ *implementation.Adapter }
+type componentAdapter struct{ *instance.Adapter }
 
 // Instance 提供一个 QQ 账号的生命周期和标准消息能力。
-type Instance = implementation.Instance
+type Instance = instance.Instance
 
 // New 创建同时提供 WebSocket 与 Webhook 接入的适配器。
 func New() adapter.Adapter[*Instance] {
-	return &componentAdapter{implementation.New(component.FromFS(projectFiles))}
+	return &componentAdapter{instance.New(component.FromFS(projectFiles))}
 }

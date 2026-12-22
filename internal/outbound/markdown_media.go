@@ -1,4 +1,4 @@
-package qq
+package outbound
 
 import (
 	"bufio"
@@ -17,20 +17,21 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
+	"github.com/AlonaBot/alonabot-adapter-qq/internal/client"
 )
 
 // QQ 素材管理接口限制单图不超过 10 MiB。
 const markdownImageMaxBytes = 10 << 20
 
 // markdownImage 读取真实尺寸，将 Core 或内联图片上传为 QQ 素材，公网图片保留原地址。
-func (i *instance) markdownImage(ctx context.Context, source message.MediaSource) (address string, dimensions image.Config, imageID string, prepareErr error) {
-	reader, err := i.mediaReader(ctx, source)
+func (s *Sender) markdownImage(ctx context.Context, source message.MediaSource) (address string, dimensions image.Config, imageID string, prepareErr error) {
+	reader, err := s.mediaReader(ctx, source)
 	if err != nil {
 		return "", dimensions, "", err
 	}
 	defer func() { prepareErr = errors.Join(prepareErr, reader.Close()) }()
 	if source.MediaRef == "" && source.InlineBase64 == "" {
-		address, err = i.mediaURL(ctx, source)
+		address, err = s.mediaURL(ctx, source)
 		if err != nil {
 			return "", dimensions, "", err
 		}
@@ -42,7 +43,7 @@ func (i *instance) markdownImage(ctx context.Context, source message.MediaSource
 	}
 
 	// 1. 顺序读取一次媒体，计算平台要求的 MD5、SHA1，并保存本次上传的临时文件。
-	file, err := os.CreateTemp(i.directory, "markdown-image-*")
+	file, err := os.CreateTemp(s.Directory, "markdown-image-*")
 	if err != nil {
 		return "", dimensions, "", err
 	}
@@ -71,7 +72,7 @@ func (i *instance) markdownImage(ctx context.Context, source message.MediaSource
 		UploadID string `json:"upload_id"`
 		URL      string `json:"presigned_url"`
 	}
-	err = i.client.call(ctx, http.MethodPost, "/v2/media-images/prepare", map[string]any{"file_name": "image." + format, "file_size": size, "content_type": contentType, "md5": checksum, "sha1": fmt.Sprintf("%x", sha1Hash.Sum(nil))}, &prepared)
+	err = s.Client.Call(ctx, http.MethodPost, "/v2/media-images/prepare", map[string]any{"file_name": "image." + format, "file_size": size, "content_type": contentType, "md5": checksum, "sha1": fmt.Sprintf("%x", sha1Hash.Sum(nil))}, &prepared)
 	if err != nil {
 		return "", dimensions, "", err
 	}
@@ -88,7 +89,7 @@ func (i *instance) markdownImage(ctx context.Context, source message.MediaSource
 	}
 	request.ContentLength = size
 	request.Header.Set("Content-Type", contentType)
-	response, err := i.client.http.Do(request)
+	response, err := s.Client.HTTP.Do(request)
 	if err != nil {
 		var addressError *url.Error
 		if errors.As(err, &addressError) {
@@ -101,7 +102,7 @@ func (i *instance) markdownImage(ctx context.Context, source message.MediaSource
 		return "", dimensions, "", err
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return "", dimensions, "", &apiError{status: response.StatusCode, body: string(body), trace: response.Header.Get("X-Cos-Request-Id")}
+		return "", dimensions, "", &client.APIError{Status: response.StatusCode, Body: string(body), Trace: response.Header.Get("X-Cos-Request-Id")}
 	}
 	if strings.Trim(response.Header.Get("ETag"), "\"") != checksum {
 		return "", dimensions, "", errors.New("QQ Markdown image upload ETag differs from MD5")
@@ -110,7 +111,7 @@ func (i *instance) markdownImage(ctx context.Context, source message.MediaSource
 		ID  string `json:"image_id"`
 		URL string `json:"url"`
 	}
-	err = i.client.call(ctx, http.MethodPost, "/v2/media-images/complete", map[string]string{"upload_id": prepared.UploadID, "md5": checksum}, &completed)
+	err = s.Client.Call(ctx, http.MethodPost, "/v2/media-images/complete", map[string]string{"upload_id": prepared.UploadID, "md5": checksum}, &completed)
 	if err != nil {
 		return "", dimensions, "", err
 	}
@@ -136,15 +137,15 @@ func markdownImageConfig(reader io.Reader) (image.Config, string, error) {
 }
 
 // cleanupMarkdownImages 释放本次上传的素材配额；投递结果未知时保留素材并记录待处理标识。
-func (i *instance) cleanupMarkdownImages(ctx context.Context, media []preparedMedia, result *message.SendResult) {
+func (s *Sender) cleanupMarkdownImages(ctx context.Context, media []preparedMedia, result *message.SendResult) {
 	for index, prepared := range media {
 		for _, id := range prepared.imageIDs {
 			if result.PartResults[index].Status == message.PartUnknown {
-				slog.Warn("QQ Markdown image was retained because message delivery is unknown", "instance_id", i.id, "image_id", id)
+				slog.Warn("QQ Markdown image was retained because message delivery is unknown", "instance_id", s.InstanceID, "image_id", id)
 				continue
 			}
-			if err := i.client.call(ctx, http.MethodDelete, "/v2/media-images/"+pathID(id)+"/delete", nil, nil); err != nil {
-				slog.Warn("QQ Markdown image cleanup failed", "instance_id", i.id, "image_id", id, "error", i.client.safe(err))
+			if err := s.Client.Call(ctx, http.MethodDelete, "/v2/media-images/"+pathID(id)+"/delete", nil, nil); err != nil {
+				slog.Warn("QQ Markdown image cleanup failed", "instance_id", s.InstanceID, "image_id", id, "error", s.Client.Safe(err))
 			}
 		}
 	}

@@ -1,7 +1,8 @@
-package qq
+package outbound
 
 import (
 	"context"
+	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -9,19 +10,17 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 	"time"
 
 	"github.com/AlonaBot/AlonaBot/sdk/adapter"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
-	"github.com/AlonaBot/alonabot-adapter-qq/internal/qq/outbound"
+	"github.com/AlonaBot/alonabot-adapter-qq/internal/client"
+	"github.com/AlonaBot/alonabot-adapter-qq/internal/protocol"
 )
 
 const (
-	// QQ 被动回复有效期为 5 分钟；超期上下文不继续用于被动发送。
-	replyWindow = 5 * time.Minute
 	// QQ file_data 直接上传上限为 5 MiB，较大媒体使用 Core 临时 URL。
 	directMediaMaxBytes = 5 << 20
 	messageTypeText     = 0
@@ -37,11 +36,11 @@ type preparedMedia struct {
 
 // mediaUploadRequest 保存 QQ 群和 C2C 素材上传负载，禁止上传时隐式发送消息。
 type mediaUploadRequest struct {
-	FileType    outbound.FileType `json:"file_type"`
-	SendMessage bool              `json:"srv_send_msg"`
-	URL         *string           `json:"url,omitempty"`
-	FileData    string            `json:"file_data,omitempty"`
-	Filename    string            `json:"file_name,omitempty"`
+	FileType    FileType `json:"file_type"`
+	SendMessage bool     `json:"srv_send_msg"`
+	URL         *string  `json:"url,omitempty"`
+	FileData    string   `json:"file_data,omitempty"`
+	Filename    string   `json:"file_name,omitempty"`
 }
 
 // pathID 将平台 ID 转义为一个路径片段。
@@ -50,71 +49,35 @@ func pathID(id string) string { return url.PathEscape(id) }
 // messagePath 根据会话类别选择 QQ 的发消息端点。
 func messagePath(scene, id string) string {
 	switch scene {
-	case sceneGroup:
+	case protocol.SceneGroup:
 		return "/v2/groups/" + pathID(id) + "/messages"
-	case sceneC2C:
+	case protocol.SceneC2C:
 		return "/v2/users/" + pathID(id) + "/messages"
-	case sceneChannel:
+	case protocol.SceneChannel:
 		return "/channels/" + pathID(id) + "/messages"
 	default:
 		return "/dms/" + pathID(id) + "/messages"
 	}
 }
 
-// SendChain 在首个平台请求前生成有序发送计划，逐项保留成功、拒绝或结果未知。
-func (i *instance) SendChain(ctx context.Context, to string, chain message.Chain) (*message.SendResult, *errcode.Error) {
-	// 1. 在调用 QQ 平台前解析目标、编译整链并建立实例操作。
-	result := &message.SendResult{Session: to, Status: message.SendRejected}
-	ctx, finish, err := i.operation(ctx)
-	if err != nil {
-		return result, errcode.FailedPrecondition.New(err.Error())
-	}
-	defer finish()
-	scene, id, err := i.parseTarget(to)
-	if err != nil {
-		return result, errcode.InvalidArgument.New(err.Error())
-	}
-	parts, safe := outbound.Plan(chain, to, scene == sceneChannel || scene == sceneDM)
-	if safe != nil {
-		return result, safe
-	}
+// Sender 在实例发送锁内准备媒体、提交物理消息并记录回执。
+type Sender struct {
+	Client       *client.Client
+	Core         adapter.Core
+	Key          ed25519.PrivateKey
+	Directory    string
+	InstanceID   string
+	SaveReply    func(protocol.ReplyContext) error
+	BindKeyboard func(string) error
+}
 
-	// 准备阶段失败时仍返回已编译的完整计划；执行后由实际物理回执替换。
-	result.PartResults = make([]message.PartResult, len(parts))
-	for index, part := range parts {
-		result.PartResults[index] = message.PartResult{PartIndex: uint32(index), SegmentIndexes: part.SegmentIndexes, Status: message.PartNotAttempted}
-	}
+// Send 顺序执行已规划的消息，在请求前保存回复序号，在成功后绑定按钮。
+func (s *Sender) Send(ctx context.Context, scene, id string, parts []Part, reply protocol.ReplyContext, result *message.SendResult) (*message.SendResult, *errcode.Error) {
+	to := result.Session
 
-	// 2. 串行读取被动回复上下文；后续发送未知也占用已分配的序号。
-	i.sendMu.Lock()
-	defer i.sendMu.Unlock()
-	var latest replyContext
-	if err := i.readSessionState(replyState, to, previousSessionKey(scene, id), &latest, &latest.Session); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return result, errcode.Internal.New(err.Error())
-	}
-	reply := latest
-	if parts[0].Reference != "" {
-		reply = replyContext{}
-		if err := i.readSessionState(messageState, parts[0].Reference, parts[0].Reference, &reply, &reply.Session); err != nil {
-			if !errors.Is(err, os.ErrNotExist) {
-				return result, errcode.Internal.New(err.Error())
-			}
-			if scene == sceneGroup || scene == sceneC2C {
-				return result, errcode.FailedPrecondition.New("QQ reply requires a known incoming message")
-			}
-		}
-	}
-	if reply.Session != "" && reply.Session != to {
-		return result, errcode.InvalidArgument.New("QQ reply context belongs to another session")
-	}
-	updateLatest := reply.MessageID == latest.MessageID && reply.EventID == latest.EventID
-	if time.Since(reply.At) > replyWindow {
-		reply = replyContext{}
-	}
-
-	// 3. 预取全部媒体来源；来源错误在产生 QQ 发送副作用前返回。
+	// 1. 预取全部媒体来源；来源错误在产生 QQ 发送副作用前返回。
 	media := make([]preparedMedia, len(parts))
-	defer func() { i.cleanupMarkdownImages(ctx, media, result) }()
+	defer func() { s.cleanupMarkdownImages(ctx, media, result) }()
 	for index, part := range parts {
 		if ctx.Err() != nil {
 			break
@@ -122,10 +85,10 @@ func (i *instance) SendChain(ctx context.Context, to string, chain message.Chain
 		var address string
 		var err error
 		if len(part.Blocks) > 0 {
-			parts[index].Text, media[index].imageIDs, err = i.renderMarkdownMessage(ctx, part.Blocks)
+			parts[index].Text, media[index].imageIDs, err = s.renderMarkdownMessage(ctx, part.Blocks)
 		} else if part.Media == nil {
 			continue
-		} else if (scene == sceneChannel || scene == sceneDM) && part.Media.HTTPSURL == "" {
+		} else if (scene == protocol.SceneChannel || scene == protocol.SceneDM) && part.Media.HTTPSURL == "" {
 			continue
 		} else if part.Media.InlineBase64 != "" {
 			if base64.StdEncoding.DecodedLen(len(part.Media.InlineBase64)) > directMediaMaxBytes+2 {
@@ -140,22 +103,22 @@ func (i *instance) SendChain(ctx context.Context, to string, chain message.Chain
 			}
 			continue
 		} else {
-			address, err = i.mediaURL(ctx, *part.Media)
+			address, err = s.mediaURL(ctx, *part.Media)
 		}
 		if err != nil {
 			if code := errcode.Of(err); code != 0 {
-				return result, code.New(i.client.safe(err).Error())
+				return result, code.New(s.Client.Safe(err).Error())
 			}
 			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-				safe, _ := sendError(i.client, err, false)
+				safe, _ := sendError(s.Client, err, false)
 				return result, safe
 			}
-			return result, errcode.FailedPrecondition.New(i.client.safe(err).Error())
+			return result, errcode.FailedPrecondition.New(s.Client.Safe(err).Error())
 		}
 		media[index].url = address
 	}
 
-	// 4. 顺序执行物理操作，首次失败或取消后将剩余操作标为未尝试。
+	// 2. 顺序执行物理操作，首次失败或取消后将剩余操作标为未尝试。
 	receipts := adapter.NewReceipt(to)
 	var acceptedAt time.Time
 	var firstError *errcode.Error
@@ -166,14 +129,14 @@ func (i *instance) SendChain(ctx context.Context, to string, chain message.Chain
 			continue
 		}
 		if err := ctx.Err(); err != nil {
-			firstError, _ = sendError(i.client, err, false)
+			firstError, _ = sendError(s.Client, err, false)
 			receipt.Error = firstError
 			receipts.Add(receipt)
 			continue
 		}
 
 		body := map[string]any{}
-		if scene == sceneGroup || scene == sceneC2C {
+		if scene == protocol.SceneGroup || scene == protocol.SceneC2C {
 			body["msg_type"] = messageTypeText
 		}
 		if part.Markdown {
@@ -185,7 +148,7 @@ func (i *instance) SendChain(ctx context.Context, to string, chain message.Chain
 		if part.Keyboard != nil {
 			body["keyboard"] = part.Keyboard
 		}
-		if index == 0 && part.Reference != "" && (scene == sceneChannel || scene == sceneDM) {
+		if index == 0 && part.Reference != "" && (scene == protocol.SceneChannel || scene == protocol.SceneDM) {
 			body["message_reference"] = map[string]any{"message_id": part.Reference, "ignore_get_message_error": false}
 		}
 		if reply.MessageID != "" {
@@ -197,14 +160,7 @@ func (i *instance) SendChain(ctx context.Context, to string, chain message.Chain
 		if reply.MessageID != "" || reply.EventID != "" {
 			reply.Sequence++
 			body["msg_seq"] = reply.Sequence
-			err = nil
-			if updateLatest {
-				err = i.writeState(sidState+replyState, to, reply)
-			}
-			if err == nil && reply.MessageID != "" {
-				err = i.writeState(sidState+messageState, reply.MessageID, reply)
-			}
-			if err != nil {
+			if err := s.SaveReply(reply); err != nil {
 				firstError = errcode.Internal.New(err.Error())
 				receipt.Status = message.PartNotAttempted
 				receipt.Error = firstError
@@ -218,7 +174,7 @@ func (i *instance) SendChain(ctx context.Context, to string, chain message.Chain
 		var sendErr error
 		attempted := false
 		if part.Media != nil {
-			if scene == sceneGroup || scene == sceneC2C {
+			if scene == protocol.SceneGroup || scene == protocol.SceneC2C {
 				var uploaded struct {
 					FileInfo string `json:"file_info"`
 				}
@@ -237,7 +193,7 @@ func (i *instance) SendChain(ctx context.Context, to string, chain message.Chain
 						upload.Filename = part.Filename
 					}
 				}
-				sendErr = i.client.call(ctx, http.MethodPost, uploadPath, upload, &uploaded)
+				sendErr = s.Client.Call(ctx, http.MethodPost, uploadPath, upload, &uploaded)
 				if sendErr == nil && uploaded.FileInfo == "" {
 					sendErr = errors.New("QQ media upload response has no file_info")
 				}
@@ -253,15 +209,15 @@ func (i *instance) SendChain(ctx context.Context, to string, chain message.Chain
 			sendErr = ctx.Err()
 		}
 		if sendErr == nil {
-			if part.Media != nil && (scene == sceneChannel || scene == sceneDM) && media[index].url == "" {
-				attempted, sendErr = i.sendImage(ctx, messagePath(scene, id), body, *part.Media, &sent)
+			if part.Media != nil && (scene == protocol.SceneChannel || scene == protocol.SceneDM) && media[index].url == "" {
+				attempted, sendErr = s.sendImage(ctx, messagePath(scene, id), body, *part.Media, &sent)
 			} else {
 				attempted = true
-				sendErr = i.client.call(ctx, http.MethodPost, messagePath(scene, id), body, &sent)
+				sendErr = s.Client.Call(ctx, http.MethodPost, messagePath(scene, id), body, &sent)
 			}
 		}
 		if sendErr != nil {
-			firstError, receipt.Status = sendError(i.client, sendErr, attempted)
+			firstError, receipt.Status = sendError(s.Client, sendErr, attempted)
 			receipt.Error = firstError
 		} else {
 			receipt.Status = message.PartAccepted
@@ -271,7 +227,7 @@ func (i *instance) SendChain(ctx context.Context, to string, chain message.Chain
 			}
 			acceptedAt = time.Now()
 			if part.Keyboard != nil && sent.ID != "" {
-				if err := i.writeState(sidState+keyboardState, sent.ID, to); err != nil {
+				if err := s.BindKeyboard(sent.ID); err != nil {
 					firstError = errcode.Internal.New(err.Error())
 					receipt.Error = firstError
 				}
@@ -280,8 +236,8 @@ func (i *instance) SendChain(ctx context.Context, to string, chain message.Chain
 		receipts.Add(receipt)
 	}
 
-	// 5. 汇总已确认消息 ID、原始片段下标和首个错误；已发送但绑定落盘失败计为部分成功。
-	result, safe = receipts.Result(acceptedAt, nil)
+	// 3. 汇总已确认消息 ID、原始片段下标和首个错误；已发送但绑定落盘失败计为部分成功。
+	result, safe := receipts.Result(acceptedAt, nil)
 	if safe != nil && result.Status == message.SendAccepted {
 		result.Status = message.SendPartial
 	}
@@ -289,8 +245,8 @@ func (i *instance) SendChain(ctx context.Context, to string, chain message.Chain
 }
 
 // sendError 根据 QQ 响应、取消状态和消息请求是否发起分类错误，保留脱敏后的平台原文。
-func sendError(c *client, err error, attempted bool) (*errcode.Error, message.PartStatus) {
-	var rejected *apiError
+func sendError(c *client.Client, err error, attempted bool) (*errcode.Error, message.PartStatus) {
+	var rejected *client.APIError
 	code, status := errcode.Unavailable, message.PartUnknown
 	if upstream := errcode.Of(err); upstream != 0 {
 		code = upstream
@@ -300,11 +256,11 @@ func sendError(c *client, err error, attempted bool) (*errcode.Error, message.Pa
 	}
 	if errors.As(err, &rejected) {
 		// QQ 5xx 无法证明业务未执行，保留 UNKNOWN，4xx 或明确业务拒绝记 REJECTED。
-		if rejected.status < 500 {
+		if rejected.Status < 500 {
 			status = message.PartRejected
 			code = errcode.FailedPrecondition
 		}
-		switch rejected.status {
+		switch rejected.Status {
 		case 401:
 			code = errcode.Unauthenticated
 		case 403:
@@ -324,12 +280,12 @@ func sendError(c *client, err error, attempted bool) (*errcode.Error, message.Pa
 		status = message.PartNotAttempted
 	}
 
-	return code.New(c.safe(err).Error()), status
+	return code.New(c.Safe(err).Error()), status
 }
 
-func (i *instance) mediaURL(ctx context.Context, source message.MediaSource) (string, error) {
+func (s *Sender) mediaURL(ctx context.Context, source message.MediaSource) (string, error) {
 	if source.PlatformFile != "" {
-		file, err := i.platformAttachment(source.PlatformFile)
+		file, err := protocol.PlatformAttachment(s.Key, source.PlatformFile)
 		if err != nil {
 			return "", err
 		}
@@ -345,22 +301,22 @@ func (i *instance) mediaURL(ctx context.Context, source message.MediaSource) (st
 	if source.MediaRef == "" {
 		return "", errors.New("outgoing media requires an HTTPS URL or Core media token")
 	}
-	address, _, err := i.core.MediaURL(ctx, source.MediaRef, "")
+	address, _, err := s.Core.MediaURL(ctx, source.MediaRef, "")
 	return address, err
 }
 
 // sendImage 流式上传频道图片，返回消息请求是否已发起及完整错误。
 // out 非 nil 时接收 QQ JSON 响应；媒体与令牌准备失败时返回 false。
 // 请求开始后的流读取错误保留为已尝试。
-func (i *instance) sendImage(ctx context.Context, path string, fields map[string]any, source message.MediaSource, out any) (bool, error) {
+func (s *Sender) sendImage(ctx context.Context, path string, fields map[string]any, source message.MediaSource, out any) (bool, error) {
 	// 1. 打开媒体并取得账号令牌，准备失败时关闭已打开的媒体。
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	reader, err := i.mediaReader(ctx, source)
+	reader, err := s.mediaReader(ctx, source)
 	if err != nil {
 		return false, err
 	}
-	token, err := i.client.accessToken(ctx)
+	token, err := s.Client.AccessToken(ctx)
 	if err != nil {
 		return false, errors.Join(err, reader.Close())
 	}
@@ -404,7 +360,7 @@ func (i *instance) sendImage(ctx context.Context, path string, fields map[string
 		_ = output.CloseWithError(writeErr)
 		done <- writeErr
 	}()
-	requestErr := i.client.request(ctx, http.MethodPost, i.client.baseURL+path, token, form.FormDataContentType(), input, out)
+	requestErr := s.Client.Request(ctx, http.MethodPost, s.Client.BaseURL+path, token, form.FormDataContentType(), input, out)
 
 	// 3. 结束请求后取消媒体读取，等待写协程退出并保留所有错误。
 	cancel() // 平台提前回应时打断源读取，再等待生产协程结束。

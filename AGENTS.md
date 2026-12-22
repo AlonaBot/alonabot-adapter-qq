@@ -1,6 +1,6 @@
 # 插件开发约定
 
-本仓维护 QQ 官方适配器；公开入口是 `qq.go`，实现位于 `internal/qq/`，进程入口为 `cmd/alonabot-adapter-qq/main.go`。SDK、协议与 Core 在 [Core 仓库](https://github.com/AlonaBot/AlonaBot)维护，安装与通用使用文档在[文档站](https://alonabot.github.io/)。
+本仓维护 QQ 官方适配器；公开入口是 `qq.go`，实现位于 `internal/instance/`、`internal/inbound/`、`internal/outbound/`、`internal/client/` 和 `internal/protocol/`，进程入口为 `cmd/alonabot-adapter-qq/main.go`。SDK、协议与 Core 在 [Core 仓库](https://github.com/AlonaBot/AlonaBot)维护，安装与通用使用文档在[文档站](https://alonabot.github.io/)。
 
 ## 项目背景
 

@@ -10,6 +10,7 @@
 go mod download
 env GOTOOLCHAIN=(go env GOVERSION) go -C (go list -m -f '{{.Dir}}' github.com/AlonaBot/AlonaBot) install ./cmd/alonabot
 go build ./...
+./scripts/check-deps.sh
 go vet ./...
 golangci-lint run
 go test -race -count=1 ./...
@@ -21,12 +22,16 @@ alonabot test .
 
 仓库根的 [`.pre-commit-config.yaml`](../../../../.pre-commit-config.yaml) 在提交时对暂存的 Go 文件运行 `gofmt -w` 与 Core 的[注释检查](https://github.com/AlonaBot/AlonaBot/blob/main/scripts/commentcheck/main.go)（`-fix` 自动补正 step 注释的空行，并报告编号与文档注释写法的问题），再运行 `golangci-lint run`。安装 [pre-commit](https://pre-commit.com/) 与 golangci-lint 后在仓库根执行一次 `pre-commit install`；钩子修改了文件时提交会中止，检查改动后重新暂存并提交。CI 运行同样的检查。
 
-## 代码入口
+## 目录结构
 
 - `qq.go`：公开 `New() adapter.Adapter[*Instance]`，为普通 Go 构建与嵌入宿主提供内嵌的 `plugin.yaml`、`adapter_config_schema.json` 和 `assets/`。CLI 注入的资源优先。
-- `internal/qq/`：账号和生命周期、HTTP 客户端、Webhook/WebSocket、事件、媒体与发送计划。
+- `internal/instance/` 管理账号注册、配置、启停、Webhook 与 WebSocket、游标、会话状态和发送锁，可调用其余四个内部包。
+- `internal/inbound/` 将 QQ 消息、附件和按钮互动转换为 Core 事件，内部只依赖 `protocol`。
+- `internal/outbound/` 规划消息、渲染 Markdown、准备媒体、执行发送和生成回执，内部依赖 `client` 和 `protocol`。
+- `internal/client/` 负责鉴权、请求、下载和错误脱敏，内部只可依赖 `protocol`。
+- `internal/protocol/` 定义平台载荷、文件句柄和会话地址编解码，无其他内部依赖。它与 `inbound` 均不发网络请求。
 - `cmd/alonabot-adapter-qq/`：通过 `adapter.NewBot(qq.New()).Run()` 独立运行一个 QQ 账号。
-- `adapter_test.go`：运行时生成隔离的库模式应用与探测插件，通过真实 Core/SDK、HTTP 代理和本地 QQ 模拟端验证两种接入、四类会话及按钮闭环。
+- `integration/adapter_test.go`：运行时生成隔离的库模式应用与探测插件，通过真实 Core/SDK、HTTP 代理和本地 QQ 模拟端验证两种接入、四类会话及按钮闭环。
 
 集成测试需要匹配 SDK 的 `alonabot` CLI，并使用临时数据目录，不访问真实 QQ。`*_local_test.go` 保留临时单元和故障验证，已被忽略；提交只保留跨组件集成测试。PR 写明提交的测试新增行数和本地测试结果。
 

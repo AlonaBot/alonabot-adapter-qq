@@ -1,4 +1,4 @@
-package qq
+package instance
 
 import (
 	"context"
@@ -11,6 +11,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/AlonaBot/alonabot-adapter-qq/internal/protocol"
 )
 
 const webhookPath = "/webhook/"
@@ -54,7 +56,7 @@ func (a *Adapter) webhook(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid QQ webhook signature", http.StatusUnauthorized)
 		return
 	}
-	var p payload
+	var p protocol.Payload
 	if err := json.Unmarshal(body, &p); err != nil {
 		http.Error(w, "invalid QQ webhook payload", http.StatusBadRequest)
 		return
@@ -76,7 +78,7 @@ func (a *Adapter) webhook(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]string{"plain_token": challenge.PlainToken, "signature": hex.EncodeToString(sig)})
 	case opDispatch:
 		if err := i.dispatch(ctx, p, body); err != nil {
-			slog.Error("QQ webhook event delivery failed", "instance_id", i.id, "error", i.client.safe(err))
+			slog.Error("QQ webhook event delivery failed", "instance_id", i.id, "error", i.client.Safe(err))
 			w.WriteHeader(http.StatusInternalServerError)
 			writeJSON(w, map[string]int{"op": opCallbackACK, "d": 1})
 			return

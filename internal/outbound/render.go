@@ -1,4 +1,4 @@
-package qq
+package outbound
 
 import (
 	"context"
@@ -7,12 +7,10 @@ import (
 	_ "image/jpeg"
 	_ "image/png"
 	"strings"
-
-	"github.com/AlonaBot/alonabot-adapter-qq/internal/qq/outbound"
 )
 
 // renderMarkdownMessage 按编译后的次序生成图文，使用真实图片尺寸并保留媒体读取错误。
-func (i *instance) renderMarkdownMessage(ctx context.Context, blocks []outbound.MarkdownBlock) (string, []string, error) {
+func (s *Sender) renderMarkdownMessage(ctx context.Context, blocks []MarkdownBlock) (string, []string, error) {
 	var content strings.Builder
 	var imageIDs []string
 	for index, block := range blocks {
@@ -20,7 +18,7 @@ func (i *instance) renderMarkdownMessage(ctx context.Context, blocks []outbound.
 			content.WriteString("\n\n")
 		}
 		if block.Image != nil {
-			address, dimensions, imageID, err := i.markdownImage(ctx, *block.Image)
+			address, dimensions, imageID, err := s.markdownImage(ctx, *block.Image)
 			if imageID != "" {
 				imageIDs = append(imageIDs, imageID)
 			}
@@ -28,9 +26,9 @@ func (i *instance) renderMarkdownMessage(ctx context.Context, blocks []outbound.
 				return "", imageIDs, err
 			}
 			if dimensions.Width == 0 {
-				fmt.Fprintf(&content, "![image](%s)", outbound.MarkdownURL(address))
+				fmt.Fprintf(&content, "![image](%s)", MarkdownURL(address))
 			} else {
-				fmt.Fprintf(&content, "![image #%dpx #%dpx](%s)", dimensions.Width, dimensions.Height, outbound.MarkdownURL(address))
+				fmt.Fprintf(&content, "![image #%dpx #%dpx](%s)", dimensions.Width, dimensions.Height, MarkdownURL(address))
 			}
 			if block.Text != "" {
 				content.WriteString("\n\n")

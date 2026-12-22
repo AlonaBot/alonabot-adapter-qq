@@ -1,5 +1,7 @@
-github.com/AlonaBot/AlonaBot v0.6.2-0.20261217014305-2976cf3cd5d2 h1:Z6LIDOxKs4FEJlOnG8Hf0/Qfl2aT+bU/1XFeuPcwDSE=
-github.com/AlonaBot/AlonaBot v0.6.2-0.20261217014305-2976cf3cd5d2/go.mod h1:9PAJSIUv0TeCMXkPYfR6qktYxGb6iHMfLyd1u1wOmjs=
+github.com/AlonaBot/AlonaBot v0.6.2-0.20261222152123-4843e34198b4 h1:aZVtojRnfN9NWsXhuMKbQWNwNbG9uWH4cWfEg03gf1U=
+github.com/AlonaBot/AlonaBot v0.6.2-0.20261222152123-4843e34198b4/go.mod h1:BKpZiJdZM/VtJxTgZST/YC1fW7iIcInFhhA2bB7lcNA=
+github.com/Masterminds/semver/v3 v3.5.0 h1:kQceYJfbupGfZOKZQg0kou0DgAKhzDg2NZPAwZ/2OOE=
+github.com/Masterminds/semver/v3 v3.5.0/go.mod h1:4V+yj/TJE1HU9XfppCwVMZq3I84lprf4nC11bSS5beM=
 github.com/coder/websocket v1.8.15 h1:6B2JPeOGlpff2Uz6vOEH1Vzpi0iUz20A+lPVhPHtNUA=
 github.com/coder/websocket v1.8.15/go.mod h1:NX3SzP+inril6yawo5CQXx8+fk145lPDC6pumgx0mVg=
 github.com/google/go-cmp v0.7.0 h1:wk8382ETsv4JYUZwIsn6YpYiWiBsYLSJiTsyBybVuN8=

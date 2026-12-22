@@ -1,4 +1,4 @@
-// Package outbound 编译发送计划和 QQ 平台载荷，不访问账号、存储或网络。
+// Package outbound 规划并执行 QQ 消息发送，处理媒体、按钮与回执。
 package outbound
 
 import (

@@ -1,8 +1,8 @@
-// Package qq 实现 QQ 官方 API 的账号、事件接入与消息发送。
+// Package instance 管理 QQ 账号、接收链路、会话状态与发送操作。
 //
 // 一个 Adapter 持有账号索引，实例拥有令牌、连接及磁盘状态。
 // 接收串行提交事件和游标；发送串行分配 QQ msg_seq 并保留各物理操作回执。
-package qq
+package instance
 
 import (
 	"context"
@@ -22,10 +22,12 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	"github.com/AlonaBot/AlonaBot/sdk/web"
-	"github.com/AlonaBot/alonabot-adapter-qq/internal/qq/outbound"
+	"github.com/AlonaBot/alonabot-adapter-qq/internal/client"
+	"github.com/AlonaBot/alonabot-adapter-qq/internal/outbound"
+	"github.com/AlonaBot/alonabot-adapter-qq/internal/protocol"
 )
 
-const adapterID = "qq"
+const adapterID = protocol.AdapterID
 
 // Adapter 管理由 SDK 启停的账号索引；配置只保留在所属实例。
 type Adapter struct {
@@ -50,7 +52,7 @@ type instance struct {
 	owner     *Adapter
 	id        string
 	config    configuration
-	client    *client
+	client    *client.Client
 	core      adapter.Core
 	account   adapter.Account
 	directory string
@@ -115,17 +117,13 @@ func (a *Adapter) Start(ctx *adapter.Context) (*Instance, error) {
 	}
 	slog.Info("QQ instance is starting", "instance_id", ctx.InstanceID, "mode", config.Mode, "guild_messages", config.GuildMessages)
 
-	baseURL := apiURL
-	if config.Sandbox {
-		baseURL = sandboxURL
-	}
-	c := &client{http: &http.Client{Transport: http.DefaultTransport}, appID: config.AppID, secret: config.AppSecret, baseURL: baseURL}
+	c := client.New(config.AppID, config.AppSecret, config.Sandbox)
 	var account struct {
 		ID       string `json:"id"`
 		Username string `json:"username"`
 	}
-	if err := c.call(ctx, http.MethodGet, "/users/@me", nil, &account); err != nil {
-		return nil, c.safe(err)
+	if err := c.Call(ctx, http.MethodGet, "/users/@me", nil, &account); err != nil {
+		return nil, c.Safe(err)
 	}
 	if account.ID == "" {
 		return nil, errors.New("QQ account response has no id")
@@ -151,7 +149,7 @@ func (a *Adapter) Start(ctx *adapter.Context) (*Instance, error) {
 		connection, err = i.connect(ctx)
 		if err != nil {
 			cancel()
-			return nil, c.safe(err)
+			return nil, c.Safe(err)
 		}
 	}
 
