@@ -151,6 +151,7 @@ func (i *instance) runGateway(g *gateway) {
 			}
 		}
 		slog.Warn("QQ gateway disconnected; reconnecting", "instance_id", i.id, "error", i.client.Safe(err))
+		i.reportConnection(err)
 		for {
 			timer := time.NewTimer(reconnectInterval)
 			select { // 连接恢复属于平台协议，停止实例时立即打断等待。
@@ -170,6 +171,7 @@ func (i *instance) runGateway(g *gateway) {
 				return
 			}
 			slog.Warn("QQ gateway reconnect failed", "instance_id", i.id, "error", i.client.Safe(connectErr))
+			i.reportConnection(connectErr)
 		}
 	}
 }
@@ -248,6 +250,7 @@ func (i *instance) receiveGateway(g *gateway) error {
 				i.receiveMu.Unlock()
 				if err == nil {
 					slog.Info("QQ gateway authenticated and connected", "instance_id", i.id, "account_id", i.account.ID)
+					i.reportConnection(nil)
 				}
 			case "RESUMED":
 				i.receiveMu.Lock()
@@ -255,6 +258,7 @@ func (i *instance) receiveGateway(g *gateway) error {
 				i.receiveMu.Unlock()
 				if err == nil {
 					slog.Info("QQ gateway session resumed", "instance_id", i.id, "account_id", i.account.ID)
+					i.reportConnection(nil)
 				}
 			default:
 				err = i.dispatch(ctx, p, raw)
@@ -268,6 +272,17 @@ func (i *instance) receiveGateway(g *gateway) error {
 				g.hasSequence.Store(true)
 			}
 		}
+	}
+}
+
+// reportConnection 向 Core 报告网关中断的原因，nil 表示会话已恢复。
+func (i *instance) reportConnection(cause error) {
+	var safe *errcode.Error
+	if cause != nil {
+		safe = errcode.Unavailable.New(i.client.Safe(cause).Error())
+	}
+	if err := i.core.ReportConnection(i.ctx, safe); err != nil && i.ctx.Err() == nil {
+		slog.Warn("QQ gateway connection state report failed", "instance_id", i.id, "error", i.client.Safe(err))
 	}
 }
 
