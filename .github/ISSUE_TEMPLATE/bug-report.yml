@@ -28,11 +28,11 @@ body:
   - type: input
     id: version
     attributes:
-      label: 版本与系统 / Version and OS
-      placeholder: v0.3.0 or commit SHA / 或提交号, linux/amd64
+      label: 适配器版本、SDK 版本、操作系统与架构 / Adapter version, SDK version, OS, and architecture
+      placeholder: QQ Adapter v0.3.0, AlonaBot SDK v0.6.0, Linux/amd64
   - type: textarea
     id: logs
     attributes:
       label: 日志 / Logs
-      description: 可选，粘贴相关的错误信息。Optional. Paste the relevant error output.
+      description: 可选。请移除凭据和真实用户数据后，粘贴完整的相关报错。 Optional. Remove credentials and personal data, then paste the full relevant error message.
       render: text
