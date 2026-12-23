@@ -2,7 +2,7 @@
 
 [English](../en/releasing.md)
 
-完成[开发验证](development/README.md)后生成本地安装包：
+完成[开发验证](development.md)后生成本地安装包：
 
 ```fish
 alonabot pack . --target linux/amd64 --out bin

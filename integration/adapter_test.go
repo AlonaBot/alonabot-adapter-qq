@@ -19,7 +19,7 @@ func TestQQAdapter(t *testing.T) {
 	}
 	cli, err := exec.LookPath("alonabot")
 	if err != nil {
-		t.Fatal("alonabot CLI is required; see docs/development.md")
+		t.Fatal("alonabot CLI is required; see docs/agent/en/development.md")
 	}
 	root, err := os.Getwd()
 	if err != nil {

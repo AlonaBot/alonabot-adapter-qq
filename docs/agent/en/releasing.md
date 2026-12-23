@@ -2,7 +2,7 @@
 
 [简体中文](../zh-CN/releasing.md)
 
-After [development verification](development/README.md), create a local package:
+After [development verification](development.md), create a local package:
 
 ```fish
 alonabot pack . --target linux/amd64 --out bin
