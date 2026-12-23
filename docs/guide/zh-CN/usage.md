@@ -73,6 +73,8 @@ Core 的 `c.Reply` 使用管理员的回复配置。需要在发送消息链时�
 
 ## Markdown 格式
 
+要保留 QQ 专有语法，将 `github.com/AlonaBot/alonabot-adapter-qq/message` 导入为 `qqmessage`，直接写 `qqmessage.Markdown("__标题__")`。SDK 的 `message.Markdown` 会先由 Core 解析，再由适配器还原为 QQ Markdown。`qq.markdown`（版本 1，仅出站）将正文原样写入 `markdown.content`，调用方须自行转义外部文本。发往其他平台时返回 `UNSUPPORTED`。
+
 适配器保留 QQ 支持的一级、二级标题、粗体、斜体、粗斜体、删除线、链接、有序和无序列表、嵌套列表、引用、分隔线、段落与换行，并发送行内代码和围栏代码块。Core 转换出的 Markdown 块标记会恢复为平台语法，普通文本保持字面含义。GFM 表格和任务清单沿用可读文本表示。官方能力范围见 [Markdown 消息](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/type/markdown.html)与[素材管理](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/material-management.html)。
 
 ## 媒体

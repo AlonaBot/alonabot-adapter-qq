@@ -73,6 +73,8 @@ Use `message.Text(text)` for plain text and `message.Markdown(content)` for Mark
 
 ## Markdown formats
 
+To preserve QQ syntax, import `github.com/AlonaBot/alonabot-adapter-qq/message` as `qqmessage` and use `qqmessage.Markdown("__Title__")`. Core parses the SDK’s `message.Markdown` before the adapter renders it as QQ Markdown. The outbound-only `qq.markdown` format (version 1) writes the text verbatim to `markdown.content`. Escape external text yourself. Sending this segment to another platform returns `UNSUPPORTED`.
+
 The Adapter preserves QQ-supported level-one and level-two headings, bold, italic, combined emphasis, strikethrough, links, ordered and unordered lists, nested lists, blockquotes, separators, paragraphs and line breaks. It also sends inline code and fenced code blocks. Block markers produced by Core Markdown conversion are restored to QQ syntax; plain text retains its literal meaning. GFM tables and task lists keep a readable text representation. See the official [Markdown reference](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/type/markdown.html) and [material management](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/material-management.html).
 
 ## Media
