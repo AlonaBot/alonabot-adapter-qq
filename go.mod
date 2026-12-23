@@ -3,7 +3,7 @@ module github.com/AlonaBot/alonabot-adapter-qq
 go 1.27.3
 
 require (
-	github.com/AlonaBot/AlonaBot v0.6.2-0.20261222152123-4843e34198b4
+	github.com/AlonaBot/AlonaBot v0.6.2-0.20261223000639-8baa643ae37b
 	github.com/coder/websocket v1.8.15
 )
 
