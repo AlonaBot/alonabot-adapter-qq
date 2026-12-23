@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/AlonaBot/AlonaBot/sdk/message"
@@ -86,10 +88,13 @@ func Convert(p protocol.Payload, raw []byte, instanceID, accountID, appID string
 		}
 	}
 
-	// 3. 将正文、引用与附件转换为消息链，生成相同会话的回复上下文。
-	chain := parseMentions(text)
+	// 3. 将正文、附件与引用转换为消息链，生成相同会话的回复上下文。
+	chain, err := contentChain(key, text, incoming.Attachments)
+	if err != nil {
+		return nil, nil, err
+	}
 	reply := &protocol.ReplyContext{Session: event.Session, MessageID: incoming.ID, At: incoming.Timestamp}
-	var reference string
+	var quote message.ReferenceSegment
 	if scene == protocol.SceneGroup || scene == protocol.SceneC2C {
 		for _, extension := range incoming.Scene.Extensions {
 			name, value, _ := strings.Cut(extension, "=")
@@ -97,36 +102,16 @@ func Convert(p protocol.Payload, raw []byte, instanceID, accountID, appID string
 			case "msg_idx":
 				reply.MessageIndex = value
 			case "ref_msg_idx":
-				if value != "" && !strings.HasPrefix(value, "TMP_") {
-					var err error
-					reference, err = lookup(event.Session, value)
-					if err != nil {
-						return nil, nil, err
-					}
+				if quote, err = quoted(key, event.Session, value, incoming.Elements, lookup); err != nil {
+					return nil, nil, err
 				}
 			}
 		}
-	} else if incoming.Reference != nil {
-		reference = incoming.Reference.ID
+	} else if incoming.Reference != nil && incoming.Reference.ID != "" {
+		quote = message.Quote(message.Ref(event.Session, incoming.Reference.ID))
 	}
-	if reference != "" {
-		chain = append(chain, message.Quote(message.Ref(event.Session, reference)))
-	}
-	for _, file := range incoming.Attachments {
-		source, err := incomingSource(key, file)
-		if err != nil {
-			return nil, nil, err
-		}
-		switch {
-		case strings.HasPrefix(file.MIME, "image/"):
-			chain = append(chain, message.Image(source))
-		case strings.HasPrefix(file.MIME, "video/"):
-			chain = append(chain, message.Video(source))
-		case file.MIME == "voice" || strings.HasPrefix(file.MIME, "audio/"):
-			chain = append(chain, message.Voice(source))
-		default:
-			chain = append(chain, message.File(source, file.Filename))
-		}
+	if quote.Ref != "" {
+		chain = append(chain, quote)
 	}
 	event.Message = &message.PlatformMessage{PlatformMessageID: incoming.ID, Chain: chain}
 	event.Payload = &message.CreatedPayload{PlatformMessageID: incoming.ID, Chain: chain, ToMe: toMe}
@@ -197,6 +182,100 @@ func convertInteraction(p protocol.Payload, event *message.Event, appID string) 
 	return event, reply, nil
 }
 
+// quoted 解析群聊和单聊的引用；QQ 随事件下发原文时附上快照，消息 ID 未知则以引用索引标识。
+func quoted(key ed25519.PrivateKey, session, index string, elements []protocol.MessageElement, lookup func(session, index string) (string, error)) (message.ReferenceSegment, error) {
+	var quote message.ReferenceSegment
+	if index == "" {
+		return quote, nil
+	}
+	for _, element := range elements {
+		if element.Index != index {
+			continue
+		}
+		content, err := contentChain(key, element.Content, element.Attachments)
+		if err != nil {
+			return quote, fmt.Errorf("QQ quoted message: %w", err)
+		}
+		if len(content) > 0 {
+			quote = message.ReferenceSegment{Ref: message.Ref(session, index), Snapshot: &message.ForwardItem{Chain: content}}
+		}
+		break
+	}
+	if strings.HasPrefix(index, "TMP_") {
+		return quote, nil
+	}
+	id, err := lookup(session, index)
+	if id != "" {
+		quote.Ref = message.Ref(session, id)
+	}
+	return quote, err
+}
+
+// QQ 在正文中用标记表示表情和附件位置；格式不符的内容视为用户输入并原样保留。
+var (
+	faceMarker       = regexp.MustCompile(`<faceType=\d+,faceId="[^"]*",ext="([^"]*)">`)
+	attachmentMarker = regexp.MustCompile(`<attachmentType="[^"]*",attachmentIndex=(\d+),description="[^"]*">`)
+)
+
+// contentChain 将表情标记还原为「[名称]」，按附件标记放置媒体，没有标记的附件追加在正文之后。
+func contentChain(key ed25519.PrivateKey, text string, files []protocol.Attachment) (message.Chain, error) {
+	text = faceMarker.ReplaceAllStringFunc(text, func(marker string) string {
+		var face struct {
+			Text string `json:"text"`
+		}
+		encoded, err := base64.StdEncoding.DecodeString(faceMarker.FindStringSubmatch(marker)[1])
+		if err != nil || json.Unmarshal(encoded, &face) != nil || face.Text == "" {
+			return marker
+		}
+		return "[" + face.Text + "]"
+	})
+	var chain message.Chain
+	placed := make([]bool, len(files))
+	start := 0
+	for _, match := range attachmentMarker.FindAllStringSubmatchIndex(text, -1) {
+		index, err := strconv.Atoi(text[match[2]:match[3]])
+		if err != nil || index >= len(files) || placed[index] {
+			continue
+		}
+		media, err := attachment(key, files[index])
+		if err != nil {
+			return nil, err
+		}
+		chain = append(append(chain, parseMentions(text[start:match[0]])...), media)
+		placed[index], start = true, match[1]
+	}
+	chain = append(chain, parseMentions(text[start:])...)
+	for index, file := range files {
+		if placed[index] {
+			continue
+		}
+		media, err := attachment(key, file)
+		if err != nil {
+			return nil, err
+		}
+		chain = append(chain, media)
+	}
+	return chain, nil
+}
+
+// attachment 按 MIME 将 QQ 附件转换为对应的媒体片段。
+func attachment(key ed25519.PrivateKey, file protocol.Attachment) (message.Segment, error) {
+	source, err := incomingSource(key, file)
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case strings.HasPrefix(file.MIME, "image/"):
+		return message.Image(source), nil
+	case strings.HasPrefix(file.MIME, "video/"):
+		return message.Video(source), nil
+	case file.MIME == "voice" || strings.HasPrefix(file.MIME, "audio/"):
+		return message.Voice(source), nil
+	default:
+		return message.File(source, file.Filename), nil
+	}
+}
+
 func parseMentions(text string) message.Chain {
 	var chain message.Chain
 	for text != "" {
@@ -224,11 +303,19 @@ func parseMentions(text string) message.Chain {
 	return chain
 }
 
-// incomingSource 为附件签发可由 Core 交回并验证的读取句柄。
+// incomingSource 为附件签发可由 Core 交回并验证的读取句柄；QQ 可能省略地址协议，其余不合规的地址标记为不可读。
 func incomingSource(key ed25519.PrivateKey, file protocol.Attachment) (message.MediaSource, error) {
+	mime := file.MIME
+	if mime == "voice" {
+		mime = "audio/silk"
+	}
+	if !strings.Contains(file.URL, "://") {
+		file.URL = "https://" + strings.TrimPrefix(file.URL, "//")
+	}
+	readability := message.Readable
 	address, err := url.Parse(file.URL)
 	if err != nil || address.Scheme != "https" || address.Host == "" || address.User != nil {
-		return message.MediaSource{}, errors.New("QQ attachment URL must be HTTPS without user credentials")
+		file.URL, readability = "", message.Unreadable
 	}
 	encoded, err := json.Marshal(file)
 	if err != nil {
@@ -237,9 +324,5 @@ func incomingSource(key ed25519.PrivateKey, file protocol.Attachment) (message.M
 	// fileID 自带签名，Core 再交回时可验证来源且无需常驻 URL 缓存。
 	signature := ed25519.Sign(key, encoded)
 	fileID := base64.RawURLEncoding.EncodeToString(append(signature, encoded...))
-	mime := file.MIME
-	if mime == "voice" {
-		mime = "audio/silk"
-	}
-	return message.MediaSource{Incoming: &message.IncomingMedia{Token: fileID, Size: file.Size, MIME: mime, Readability: message.Readable}}, nil
+	return message.MediaSource{Incoming: &message.IncomingMedia{Token: fileID, Size: file.Size, MIME: mime, Readability: readability}}, nil
 }
