@@ -30,7 +30,7 @@ QQ Adapter 与 Core 均需支持组件协议 3.0，不能与旧协议组件混�
 `app_secret` 是 secret 字段，支持 Core 的环境变量引用。凭证仅配置在本机。配置声明见 [adapter_config_schema.json](../../../adapter_config_schema.json)。
 
 - `mode`：`webhook`（默认）或 `websocket`，每个实例选择一种。
-- `sandbox`：默认 `false`，启用后使用 QQ 沙箱 API。
+- `sandbox`：默认 `false`，启用后使用 QQ 沙箱 API。沙箱与正式环境的事件相互独立；账号在线却收不到群消息时，先检查此项。
 - `guild_messages`：`mentions`（默认）接收频道 @消息；`all` 订阅频道全量消息，需要对应平台权限。
 
 修改后重启或通过 Core 管理入口重新启用实例。一个 Adapter 进程可管理多个独立实例。
