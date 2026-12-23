@@ -29,13 +29,13 @@
 在 AlonaBot WebUI 的「插件 → 商店」中找到 **QQ** 并一键安装，或执行：
 
 ```fish
-alonabot install alonabot-adapter-qq
+alonabot plugin install alonabot-adapter-qq
 ```
 
 安装依赖仓库已发布的 Release。也可按仓库来源安装：
 
 ```fish
-alonabot install --source AlonaBot/alonabot-adapter-qq
+alonabot plugin install --source AlonaBot/alonabot-adapter-qq
 ```
 
 源码构建见[开发指南](docs/agent/zh-CN/development.md)。
