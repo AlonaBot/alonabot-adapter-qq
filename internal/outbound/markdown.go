@@ -6,7 +6,9 @@ import (
 	"html"
 	"sort"
 	"strings"
+	"unicode"
 	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
@@ -260,16 +262,80 @@ func markdownBlockPrefix(line string) int {
 // escapeMarkdown 保持普通文本的字面含义。
 func escapeMarkdown(text string) string { return escapeMarkdownAt(text, 0, nil) }
 
-// escapeMarkdownAt 仅放行由 Core Markdown 标记识别的块前缀。
+// escapeMarkdownAt 仅转义会触发格式的字符，并放行由 Core Markdown 标记识别的块前缀。
+//
+// QQ 客户端把成对的 \( \) 和 $ 当作公式，照原样显示 \[ \]，并丢弃转义字符后的空格，因此不能转义全部标点。
 func escapeMarkdownAt(text string, start int, blocks map[int]bool) string {
 	var out strings.Builder
-	for offset, r := range text {
-		if !blocks[start+offset] && strings.ContainsRune("\\`*_{}[]<>()#+-.!|~", r) {
-			out.WriteByte('\\')
+	line := 0
+	for _, content := range strings.SplitAfter(text, "\n") {
+		marker := blockMarker(content)
+		var previous rune
+		escaped := false
+		for offset, r := range content {
+			next, _ := utf8.DecodeRuneInString(content[offset+utf8.RuneLen(r):])
+			switch {
+			case r == ' ' && escaped:
+				out.WriteString("&nbsp;")
+				escaped = false
+			case !blocks[start+line+offset] && (offset == marker || triggersFormat(previous, r, next)):
+				out.WriteByte('\\')
+				out.WriteRune(r)
+				escaped = true
+			default:
+				out.WriteRune(r)
+				escaped = false
+			}
+			previous = r
 		}
-		out.WriteRune(r)
+		line += len(content)
 	}
 	return out.String()
+}
+
+// blockMarker 返回行首会被识别为标题、引用、列表或分隔线的字符位置，没有时返回 -1。
+func blockMarker(line string) int {
+	content := strings.TrimLeft(strings.TrimRight(line, "\r\n"), " ")
+	position := len(strings.TrimRight(line, "\r\n")) - len(content)
+	if content == "" {
+		return -1
+	}
+	rest := content[1:]
+	switch content[0] {
+	case '#', '>':
+		return position
+	case '-', '+', '*', '_', '=':
+		if rest == "" || rest[0] == ' ' || rest[0] == content[0] {
+			return position
+		}
+	}
+	digits := len(content) - len(strings.TrimLeft(content, "0123456789"))
+	if digits > 0 && digits < len(content) && strings.ContainsRune(".)", rune(content[digits])) && (digits+1 == len(content) || content[digits+1] == ' ') {
+		return position + digits
+	}
+	return -1
+}
+
+// triggersFormat 判断行内字符在前后文中是否会被识别为格式、链接或标签。
+func triggersFormat(previous, r, next rune) bool {
+	word := func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }
+	switch r {
+	case '`', '$':
+		return true
+	case '*':
+		return !unicode.IsSpace(previous) || !unicode.IsSpace(next)
+	case '_':
+		return (!word(previous) || !word(next)) && (!unicode.IsSpace(previous) || !unicode.IsSpace(next))
+	case '~':
+		return previous == '~' || next == '~'
+	case '\\':
+		return next == utf8.RuneError || next < utf8.RuneSelf && !word(next) && next != ' '
+	case '<':
+		return next < utf8.RuneSelf && (word(next) || strings.ContainsRune("/!?@", next))
+	case '(':
+		return previous == ']'
+	}
+	return false
 }
 
 func backtickFence(text string, minimum int) string {
