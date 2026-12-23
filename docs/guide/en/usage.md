@@ -49,7 +49,7 @@ Your deployment supplies the HTTPS domain and certificate. Start the Core instan
 
 ## WebSocket
 
-Set `mode` to `websocket`. The Adapter obtains the gateway, authenticates, follows QQ's heartbeat interval, saves its Session/processed sequence and resumes after disconnects. No inbound callback is needed. Confirm account-specific WebSocket availability during live testing: older SDK deprecation notices and current API documentation differ in age.
+Set `mode` to `websocket`. The Adapter obtains the gateway, authenticates, follows QQ's heartbeat interval, saves its Session/processed sequence and resumes after disconnects. The account shows **Reconnecting** with the reason in the meantime. No inbound callback is needed. Confirm account-specific WebSocket availability during live testing: older SDK deprecation notices and current API documentation differ in age.
 
 ## Sessions and content
 

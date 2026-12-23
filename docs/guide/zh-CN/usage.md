@@ -49,7 +49,7 @@ https://YOUR_DOMAIN/plugins/alonabot-adapter-qq/webhook/main
 
 ## WebSocket
 
-将 `mode` 改为 `websocket`。适配器获取网关、鉴权并按 QQ 提供的周期发送心跳，保存 Session 与已处理序号，断线后按协议恢复。此模式无需入站回调地址。账号是否仍允许使用 WebSocket，需由真实账号联调确认；SDK 的旧下线说明与现行平台文档存在时间差异。
+将 `mode` 改为 `websocket`。适配器获取网关、鉴权并按 QQ 提供的周期发送心跳，保存 Session 与已处理序号，断线后按协议恢复，期间账号显示「重连中」和原因。此模式无需入站回调地址。账号是否仍允许使用 WebSocket，需由真实账号联调确认；SDK 的旧下线说明与现行平台文档存在时间差异。
 
 ## 会话与内容
 
