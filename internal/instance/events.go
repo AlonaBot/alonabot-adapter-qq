@@ -46,7 +46,9 @@ func (i *instance) dispatch(ctx context.Context, p protocol.Payload, raw []byte)
 	}
 	event, reply, err := inbound.Convert(p, raw, i.id, i.account.ID, i.config.AppID, i.key, i.lookupMessage)
 	if err != nil {
-		return err
+		// 重推同一事件不会得到不同结果，记录后跳过，避免阻塞后续消息。
+		slog.Error("QQ skipped an event that could not be converted", "instance_id", i.id, "event", p.Event, "event_id", p.ID, "error", i.client.Safe(err))
+		return i.saveSequence(ctx, p.Sequence)
 	}
 	if reply == nil {
 		return i.saveSequence(ctx, p.Sequence)

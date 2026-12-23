@@ -165,8 +165,9 @@ func (i *instance) runGateway(g *gateway) {
 			if connectErr == nil {
 				break
 			}
+			// 401 表示缓存的令牌已失效，下次连接会重新获取；429 等待后重试。
 			var rejected *client.APIError
-			if errors.As(connectErr, &rejected) && rejected.Status >= 400 && rejected.Status < 500 {
+			if errors.As(connectErr, &rejected) && rejected.Status >= 400 && rejected.Status < 500 && rejected.Status != http.StatusUnauthorized && rejected.Status != http.StatusTooManyRequests {
 				i.fail(connectErr)
 				return
 			}

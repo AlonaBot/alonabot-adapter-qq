@@ -303,11 +303,19 @@ func parseMentions(text string) message.Chain {
 	return chain
 }
 
-// incomingSource 为附件签发可由 Core 交回并验证的读取句柄。
+// incomingSource 为附件签发可由 Core 交回并验证的读取句柄；QQ 可能省略地址协议，其余不合规的地址标记为不可读。
 func incomingSource(key ed25519.PrivateKey, file protocol.Attachment) (message.MediaSource, error) {
+	mime := file.MIME
+	if mime == "voice" {
+		mime = "audio/silk"
+	}
+	if !strings.Contains(file.URL, "://") {
+		file.URL = "https://" + strings.TrimPrefix(file.URL, "//")
+	}
+	readability := message.Readable
 	address, err := url.Parse(file.URL)
 	if err != nil || address.Scheme != "https" || address.Host == "" || address.User != nil {
-		return message.MediaSource{}, errors.New("QQ attachment URL must be HTTPS without user credentials")
+		file.URL, readability = "", message.Unreadable
 	}
 	encoded, err := json.Marshal(file)
 	if err != nil {
@@ -316,9 +324,5 @@ func incomingSource(key ed25519.PrivateKey, file protocol.Attachment) (message.M
 	// fileID 自带签名，Core 再交回时可验证来源且无需常驻 URL 缓存。
 	signature := ed25519.Sign(key, encoded)
 	fileID := base64.RawURLEncoding.EncodeToString(append(signature, encoded...))
-	mime := file.MIME
-	if mime == "voice" {
-		mime = "audio/silk"
-	}
-	return message.MediaSource{Incoming: &message.IncomingMedia{Token: fileID, Size: file.Size, MIME: mime, Readability: message.Readable}}, nil
+	return message.MediaSource{Incoming: &message.IncomingMedia{Token: fileID, Size: file.Size, MIME: mime, Readability: readability}}, nil
 }

@@ -109,7 +109,16 @@ func (c *Client) upload(ctx context.Context, method, path, contentType string, b
 	if err != nil {
 		return err
 	}
-	return c.Request(ctx, method, c.BaseURL+path, token, contentType, body, out)
+	err = c.Request(ctx, method, c.BaseURL+path, token, contentType, body, out)
+	if rejected, ok := errors.AsType[*APIError](err); ok && rejected.Status == http.StatusUnauthorized {
+		// 令牌可能早于有效期失效，丢弃后由下次请求重新获取。
+		c.mu.Lock()
+		if c.token == token {
+			c.token = ""
+		}
+		c.mu.Unlock()
+	}
+	return err
 }
 
 // Request 使用指定令牌和内容类型发送请求并解析 QQ 响应。
