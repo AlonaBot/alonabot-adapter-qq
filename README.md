@@ -29,13 +29,13 @@ Connect QQ groups, C2C chats, channels and channel DMs to AlonaBot through QQ's 
 Find **QQ** under **Plugins → Store** in the AlonaBot WebUI and install it with one click, or run:
 
 ```fish
-alonabot install alonabot-adapter-qq
+alonabot plugin install alonabot-adapter-qq
 ```
 
 Installation requires a published release. You can also install by repository source:
 
 ```fish
-alonabot install --source AlonaBot/alonabot-adapter-qq
+alonabot plugin install --source AlonaBot/alonabot-adapter-qq
 ```
 
 To build from source, see the [development guide](docs/agent/en/development.md).
