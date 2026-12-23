@@ -1,4 +1,4 @@
-package qq
+package instance
 
 import (
 	"context"
@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
+	"github.com/AlonaBot/alonabot-adapter-qq/internal/client"
+	"github.com/AlonaBot/alonabot-adapter-qq/internal/protocol"
 	"github.com/coder/websocket"
 )
 
@@ -39,10 +41,10 @@ func (i *instance) connect(ctx context.Context) (*gateway, error) {
 	var address struct {
 		URL string `json:"url"`
 	}
-	if err := i.client.call(ctx, http.MethodGet, "/gateway", nil, &address); err != nil {
+	if err := i.client.Call(ctx, http.MethodGet, "/gateway", nil, &address); err != nil {
 		return nil, err
 	}
-	conn, response, err := websocket.Dial(ctx, address.URL, &websocket.DialOptions{HTTPClient: i.client.http})
+	conn, response, err := websocket.Dial(ctx, address.URL, &websocket.DialOptions{HTTPClient: i.client.HTTP})
 	if err != nil {
 		if response != nil {
 			_ = response.Body.Close()
@@ -62,7 +64,7 @@ func (i *instance) connect(ctx context.Context) (*gateway, error) {
 	if err != nil {
 		return nil, err
 	}
-	var hello payload
+	var hello protocol.Payload
 	if err := json.Unmarshal(raw, &hello); err != nil {
 		return nil, fmt.Errorf("decode QQ Hello: %w", err)
 	}
@@ -73,7 +75,7 @@ func (i *instance) connect(ctx context.Context) (*gateway, error) {
 		return nil, errors.New("invalid QQ gateway Hello")
 	}
 	g.interval = time.Duration(timing.Milliseconds) * time.Millisecond
-	token, err := i.client.accessToken(ctx)
+	token, err := i.client.AccessToken(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -148,7 +150,7 @@ func (i *instance) runGateway(g *gateway) {
 				return
 			}
 		}
-		slog.Warn("QQ gateway disconnected; reconnecting", "instance_id", i.id, "error", i.client.safe(err))
+		slog.Warn("QQ gateway disconnected; reconnecting", "instance_id", i.id, "error", i.client.Safe(err))
 		for {
 			timer := time.NewTimer(reconnectInterval)
 			select { // 连接恢复属于平台协议，停止实例时立即打断等待。
@@ -162,12 +164,12 @@ func (i *instance) runGateway(g *gateway) {
 			if connectErr == nil {
 				break
 			}
-			var rejected *apiError
-			if errors.As(connectErr, &rejected) && rejected.status >= 400 && rejected.status < 500 {
+			var rejected *client.APIError
+			if errors.As(connectErr, &rejected) && rejected.Status >= 400 && rejected.Status < 500 {
 				i.fail(connectErr)
 				return
 			}
-			slog.Warn("QQ gateway reconnect failed", "instance_id", i.id, "error", i.client.safe(connectErr))
+			slog.Warn("QQ gateway reconnect failed", "instance_id", i.id, "error", i.client.Safe(connectErr))
 		}
 	}
 }
@@ -204,7 +206,7 @@ func (i *instance) receiveGateway(g *gateway) error {
 		if err != nil {
 			return err
 		}
-		var p payload
+		var p protocol.Payload
 		if err := json.Unmarshal(raw, &p); err != nil {
 			return fmt.Errorf("decode QQ gateway event: %w", err)
 		}
@@ -232,7 +234,8 @@ func (i *instance) receiveGateway(g *gateway) error {
 			}
 			return errors.New("QQ gateway session is invalid")
 		case opDispatch:
-			if p.Event == "READY" {
+			switch p.Event {
+			case "READY":
 				var ready struct {
 					SessionID string `json:"session_id"`
 				}
@@ -246,14 +249,14 @@ func (i *instance) receiveGateway(g *gateway) error {
 				if err == nil {
 					slog.Info("QQ gateway authenticated and connected", "instance_id", i.id, "account_id", i.account.ID)
 				}
-			} else if p.Event == "RESUMED" {
+			case "RESUMED":
 				i.receiveMu.Lock()
 				err = i.saveSequence(ctx, p.Sequence)
 				i.receiveMu.Unlock()
 				if err == nil {
 					slog.Info("QQ gateway session resumed", "instance_id", i.id, "account_id", i.account.ID)
 				}
-			} else {
+			default:
 				err = i.dispatch(ctx, p, raw)
 			}
 			if err != nil {
@@ -270,7 +273,7 @@ func (i *instance) receiveGateway(g *gateway) error {
 
 // fail 记录脱敏后的致命故障，上报实例失败供管理端展示，再停止连接。
 func (i *instance) fail(err error) {
-	safe := i.client.safe(err)
+	safe := i.client.Safe(err)
 	slog.Error("QQ instance failed", "instance_id", i.id, "mode", i.config.Mode, "error", safe)
 	if reportErr := i.core.ReportFailure(i.ctx, errcode.Unavailable.New(safe.Error())); reportErr != nil {
 		slog.Error("QQ instance failure report failed", "instance_id", i.id, "error", reportErr)

@@ -2,9 +2,9 @@
 
 正文已移至[新路径](agent/zh-CN/development/README.md)。
 
-## 代码入口
+## 目录结构
 
-[代码入口](agent/zh-CN/development/README.md#代码入口)
+[目录结构](agent/zh-CN/development/README.md#目录结构)
 
 ## 独立运行
 

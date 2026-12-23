@@ -1,4 +1,4 @@
-package qq_test
+package integration_test
 
 import (
 	"fmt"
@@ -27,7 +27,7 @@ func TestQQAdapter(t *testing.T) {
 	}
 	directory := t.TempDir()
 	files := map[string]string{
-		"go.mod":            fmt.Sprintf("module qqintegration\n\ngo 1.27.3\n\nrequire github.com/AlonaBot/alonabot-adapter-qq v0.0.0\n\nreplace github.com/AlonaBot/alonabot-adapter-qq => %s\n", filepath.ToSlash(root)),
+		"go.mod":            fmt.Sprintf("module qqintegration\n\ngo 1.27.3\n\nrequire github.com/AlonaBot/alonabot-adapter-qq v0.0.0\n\nreplace github.com/AlonaBot/alonabot-adapter-qq => %s\n", filepath.ToSlash(filepath.Dir(root))),
 		"main.go":           integrationProgram,
 		"probe/probe.go":    integrationPlugin,
 		"probe/plugin.yaml": "id: alonabot-plugin-qq-integration\nname: QQ integration\nversion: 0.1.0\nauthor: AlonaBot\ndescription: Integration probe\nrole: plugin\nsource: github.com/AlonaBot/alonabot-adapter-qq\n",

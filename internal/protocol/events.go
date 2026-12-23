@@ -1,0 +1,106 @@
+// Package protocol 定义 QQ 事件载荷、文件句柄与会话地址的编解码规则。
+package protocol
+
+import (
+	"crypto/ed25519"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"time"
+)
+
+// AdapterID 标识 QQ 官方机器人平台。
+const AdapterID = "qq"
+
+// MediaChunkBytes 限定 SDK 单次媒体读取最多 1 MiB。
+const MediaChunkBytes = 1 << 20
+
+// Payload 保留 QQ 事件信封和原始正文。
+type Payload struct {
+	ID       string          `json:"id"`
+	Op       int             `json:"op"`
+	Sequence *int64          `json:"s,omitempty"`
+	Event    string          `json:"t"`
+	Body     json.RawMessage `json:"d"`
+}
+
+// User 记录 QQ 消息中的用户身份。
+type User struct {
+	ID           string `json:"id"`
+	Username     string `json:"username"`
+	MemberOpenID string `json:"member_openid"`
+	UserOpenID   string `json:"user_openid"`
+	Role         string `json:"member_role"`
+}
+
+// Attachment 记录 QQ 附件地址、类型和大小。
+type Attachment struct {
+	URL      string `json:"url"`
+	Filename string `json:"filename"`
+	MIME     string `json:"content_type"`
+	Size     uint64 `json:"size"`
+}
+
+// IncomingMessage 描述 QQ 消息创建事件。
+type IncomingMessage struct {
+	ID          string       `json:"id"`
+	Content     string       `json:"content"`
+	Timestamp   time.Time    `json:"timestamp"`
+	Author      User         `json:"author"`
+	GroupOpenID string       `json:"group_openid"`
+	ChannelID   string       `json:"channel_id"`
+	GuildID     string       `json:"guild_id"`
+	Mentions    []User       `json:"mentions"`
+	Attachments []Attachment `json:"attachments"`
+	Reference   *struct {
+		ID string `json:"message_id"`
+	} `json:"message_reference"`
+}
+
+// Interaction 描述 QQ 按钮互动载荷。
+type Interaction struct {
+	ID                string    `json:"id"`
+	ApplicationID     string    `json:"application_id"`
+	Type              int       `json:"type"`
+	Scene             string    `json:"scene"`
+	ChatType          int       `json:"chat_type"`
+	GroupOpenID       string    `json:"group_openid"`
+	GroupMemberOpenID string    `json:"group_member_openid"`
+	UserOpenID        string    `json:"user_openid"`
+	ChannelID         string    `json:"channel_id"`
+	Timestamp         time.Time `json:"timestamp"`
+	Body              struct {
+		Resolved struct {
+			ButtonData string `json:"button_data"`
+			MessageID  string `json:"message_id"`
+			UserID     string `json:"user_id"`
+		} `json:"resolved"`
+	} `json:"data"`
+}
+
+// ReplyContext 持久保存 QQ 被动回复凭据和序号；过期后按主动发送处理。
+type ReplyContext struct {
+	BindingID string    `json:"-"` // 仅在频道互动入站时查询原消息绑定。
+	MessageID string    `json:"message_id,omitempty"`
+	EventID   string    `json:"event_id,omitempty"`
+	At        time.Time `json:"at"`
+	Sequence  uint32    `json:"sequence"`
+	Session   string    `json:"session"`
+}
+
+// PlatformAttachment 验证文件句柄签名并还原附件。
+func PlatformAttachment(key ed25519.PrivateKey, fileID string) (Attachment, error) {
+	encoded, err := base64.RawURLEncoding.DecodeString(fileID)
+	if err != nil || len(encoded) <= ed25519.SignatureSize {
+		return Attachment{}, errors.New("invalid QQ platform file handle")
+	}
+	signature, body := encoded[:ed25519.SignatureSize], encoded[ed25519.SignatureSize:]
+	if !ed25519.Verify(key.Public().(ed25519.PublicKey), body, signature) {
+		return Attachment{}, errors.New("invalid QQ platform file signature")
+	}
+	var file Attachment
+	if err := json.Unmarshal(body, &file); err != nil {
+		return Attachment{}, err
+	}
+	return file, nil
+}
