@@ -94,7 +94,7 @@ type Selection struct {
 }
 
 // Register in the plugin constructor; p is *sdk.Plugin.
-action := button.Button[Selection](../../"select")
+action := button.New[Selection]("select")
 p.OnButton(action).Handle(func(c *sdk.ButtonContext, selected Selection) error {
     // Handle selected.Item here; return errors to Core.
     return nil

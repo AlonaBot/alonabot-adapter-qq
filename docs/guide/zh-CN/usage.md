@@ -94,7 +94,7 @@ type Selection struct {
 }
 
 // 在插件构造函数中登记；p 为 *sdk.Plugin。
-action := button.Button[Selection](../../"select")
+action := button.New[Selection]("select")
 p.OnButton(action).Handle(func(c *sdk.ButtonContext, selected Selection) error {
     // 在这里处理 selected.Item；错误返回给 Core。
     return nil

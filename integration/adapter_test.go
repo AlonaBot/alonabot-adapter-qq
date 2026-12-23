@@ -103,7 +103,7 @@ type Value struct { Text string ` + "`json:\"text\"`" + ` }
 // New 创建真实 SDK 插件，群聊回复提及发送者，并发送 Markdown 与带类型值的按钮。
 func New() *sdk.Plugin {
  p:=sdk.NewPlugin(component.FromFS(projectFiles))
- action:=button.Button[Value]("choose")
+ action:=button.New[Value]("choose")
  reply:=send.Options{ReplyConfig:true}
  p.OnMessage().Handle(func(c *sdk.MessageContext) (handlerErr error) {
   defer func(){if handlerErr!=nil {Failures<-handlerErr}}()
