@@ -14,8 +14,13 @@ import (
 	"github.com/AlonaBot/alonabot-adapter-qq/internal/protocol"
 )
 
-// Convert 将 QQ 消息或按钮事件转换为 Core 入站事件和被动回复上下文；忽略不支持的事件。
-func Convert(p protocol.Payload, raw []byte, instanceID, accountID, appID string, key ed25519.PrivateKey) (*message.Event, *protocol.ReplyContext, error) {
+const (
+	interactionButton = 11
+	interactionMenu   = 12
+)
+
+// Convert 将 QQ 消息和按钮转为 Core 事件；快捷菜单仅返回应答上下文，其他事件忽略。
+func Convert(p protocol.Payload, raw []byte, instanceID, accountID, appID string, key ed25519.PrivateKey, lookup func(session, index string) (string, error)) (*message.Event, *protocol.ReplyContext, error) {
 	// 1. 识别 QQ 事件类型和目标会话，非消息及按钮事件无需交付。
 	event := &message.Event{Source: message.SourceAdapter, AdapterID: protocol.AdapterID, AdapterInstanceID: instanceID, AccountID: accountID, SourceEventID: p.ID, PlatformPayload: raw}
 	if p.Event == "INTERACTION_CREATE" {
@@ -83,8 +88,29 @@ func Convert(p protocol.Payload, raw []byte, instanceID, accountID, appID string
 
 	// 3. 将正文、引用与附件转换为消息链，生成相同会话的回复上下文。
 	chain := parseMentions(text)
-	if incoming.Reference != nil && incoming.Reference.ID != "" {
-		chain = append(chain, message.Quote(message.Ref(event.Session, incoming.Reference.ID)))
+	reply := &protocol.ReplyContext{Session: event.Session, MessageID: incoming.ID, At: incoming.Timestamp}
+	var reference string
+	if scene == protocol.SceneGroup || scene == protocol.SceneC2C {
+		for _, extension := range incoming.Scene.Extensions {
+			name, value, _ := strings.Cut(extension, "=")
+			switch name {
+			case "msg_idx":
+				reply.MessageIndex = value
+			case "ref_msg_idx":
+				if value != "" && !strings.HasPrefix(value, "TMP_") {
+					var err error
+					reference, err = lookup(event.Session, value)
+					if err != nil {
+						return nil, nil, err
+					}
+				}
+			}
+		}
+	} else if incoming.Reference != nil {
+		reference = incoming.Reference.ID
+	}
+	if reference != "" {
+		chain = append(chain, message.Quote(message.Ref(event.Session, reference)))
 	}
 	for _, file := range incoming.Attachments {
 		source, err := incomingSource(key, file)
@@ -104,21 +130,33 @@ func Convert(p protocol.Payload, raw []byte, instanceID, accountID, appID string
 	}
 	event.Message = &message.PlatformMessage{PlatformMessageID: incoming.ID, Chain: chain}
 	event.Payload = &message.CreatedPayload{PlatformMessageID: incoming.ID, Chain: chain, ToMe: toMe}
-	return event, &protocol.ReplyContext{Session: event.Session, MessageID: incoming.ID, At: incoming.Timestamp}, nil
+	return event, reply, nil
 }
 
+// convertInteraction 校验应用身份，区分仅需应答的菜单和需交付的按钮。
 func convertInteraction(p protocol.Payload, event *message.Event, appID string) (*message.Event, *protocol.ReplyContext, error) {
 	instanceID := event.AdapterInstanceID
 	var click protocol.Interaction
 	if err := json.Unmarshal(p.Body, &click); err != nil {
 		return nil, nil, fmt.Errorf("decode QQ interaction: %w", err)
 	}
-	if click.Type != 11 {
+	if click.Type != interactionButton && click.Type != interactionMenu {
 		return nil, nil, nil
 	}
 	if click.ApplicationID != "" && click.ApplicationID != appID {
 		return nil, nil, errors.New("QQ interaction application does not match instance")
 	}
+	if click.ID == "" {
+		return nil, nil, errors.New("missing QQ interaction id")
+	}
+	if event.SourceEventID == "" {
+		event.SourceEventID = "INTERACTION_CREATE:" + click.ID
+	}
+	reply := &protocol.ReplyContext{CallbackID: click.ID, EventID: event.SourceEventID, At: click.Timestamp}
+	if click.Type == interactionMenu {
+		return nil, reply, nil
+	}
+
 	scene, id, user := click.Scene, click.UserOpenID, click.UserOpenID
 	if scene == "" {
 		switch click.ChatType {
@@ -143,24 +181,20 @@ func convertInteraction(p protocol.Payload, event *message.Event, appID string) 
 	default:
 		return nil, nil, errors.New("QQ button interaction has an unknown scene")
 	}
-	if id == "" || user == "" || click.ID == "" || click.Body.Resolved.ButtonData == "" {
-		return nil, nil, errors.New("QQ button interaction has no target, actor, id or token")
+	if id == "" || user == "" || click.Body.Resolved.ButtonData == "" {
+		return nil, nil, errors.New("QQ button interaction has no target, actor or token")
 	}
 	event.Type = "button.clicked"
 	event.Session, event.ChatType = protocol.TargetSession(instanceID, scene, id)
 	event.Actor = &message.Actor{ExternalUserID: user, AdapterInstanceID: instanceID}
 	event.OccurredAt = click.Timestamp
 	event.Payload = &message.ButtonClickedPayload{Value: click.Body.Resolved.ButtonData, CallbackID: click.ID, OriginPlatformMessageID: click.Body.Resolved.MessageID}
-	eventID := p.ID
-	if eventID == "" {
-		eventID = "INTERACTION_CREATE:" + click.ID
-	}
-	event.SourceEventID = eventID
-	var bindingID string
+
+	reply.Session = event.Session
 	if click.Scene == "guild" {
-		bindingID = click.Body.Resolved.MessageID
+		reply.BindingID = click.Body.Resolved.MessageID
 	}
-	return event, &protocol.ReplyContext{BindingID: bindingID, Session: event.Session, EventID: eventID, At: click.Timestamp}, nil
+	return event, reply, nil
 }
 
 func parseMentions(text string) message.Chain {

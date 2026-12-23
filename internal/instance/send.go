@@ -13,9 +13,17 @@ import (
 )
 
 const (
-	// QQ 被动回复有效期为 5 分钟；超期上下文不继续用于被动发送。
-	replyWindow = 5 * time.Minute
+	chatReplyWindow    = time.Hour
+	channelReplyWindow = 5 * time.Minute
 )
+
+// replyWindow 按 QQ 会话类型选取被动回复有效期。
+func replyWindow(scene string) time.Duration {
+	if scene == protocol.SceneGroup || scene == protocol.SceneC2C {
+		return chatReplyWindow
+	}
+	return channelReplyWindow
+}
 
 // SendChain 在首个平台请求前生成有序发送计划，逐项保留成功、拒绝或结果未知。
 func (i *instance) SendChain(ctx context.Context, to string, chain message.Chain) (*message.SendResult, *errcode.Error) {
@@ -64,7 +72,7 @@ func (i *instance) SendChain(ctx context.Context, to string, chain message.Chain
 		return result, errcode.InvalidArgument.New("QQ reply context belongs to another session")
 	}
 	updateLatest := reply.MessageID == latest.MessageID && reply.EventID == latest.EventID
-	if time.Since(reply.At) > replyWindow {
+	if time.Since(reply.At) > replyWindow(scene) {
 		reply = protocol.ReplyContext{}
 	}
 
@@ -79,6 +87,7 @@ func (i *instance) SendChain(ctx context.Context, to string, chain message.Chain
 			}
 			return err
 		},
+		IndexMessage: i.indexMessage,
 		BindKeyboard: func(messageID string) error { return i.writeState(sidState+keyboardState, messageID, to) },
 	}
 	return sender.Send(ctx, scene, id, parts, reply, result)

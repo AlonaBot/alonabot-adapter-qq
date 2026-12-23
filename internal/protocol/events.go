@@ -52,12 +52,15 @@ type IncomingMessage struct {
 	GuildID     string       `json:"guild_id"`
 	Mentions    []User       `json:"mentions"`
 	Attachments []Attachment `json:"attachments"`
-	Reference   *struct {
+	Scene       struct {
+		Extensions []string `json:"ext"`
+	} `json:"message_scene"`
+	Reference *struct {
 		ID string `json:"message_id"`
 	} `json:"message_reference"`
 }
 
-// Interaction 描述 QQ 按钮互动载荷。
+// Interaction 描述 QQ 按钮和快捷菜单互动载荷。
 type Interaction struct {
 	ID                string    `json:"id"`
 	ApplicationID     string    `json:"application_id"`
@@ -80,12 +83,14 @@ type Interaction struct {
 
 // ReplyContext 持久保存 QQ 被动回复凭据和序号；过期后按主动发送处理。
 type ReplyContext struct {
-	BindingID string    `json:"-"` // 仅在频道互动入站时查询原消息绑定。
-	MessageID string    `json:"message_id,omitempty"`
-	EventID   string    `json:"event_id,omitempty"`
-	At        time.Time `json:"at"`
-	Sequence  uint32    `json:"sequence"`
-	Session   string    `json:"session"`
+	CallbackID   string    `json:"-"` // 互动应答使用 d.id，和回复凭据分开。
+	MessageIndex string    `json:"-"` // 入站消息的引用索引，按会话单独保存。
+	BindingID    string    `json:"-"` // 仅在频道互动入站时查询原消息绑定。
+	MessageID    string    `json:"message_id,omitempty"`
+	EventID      string    `json:"event_id,omitempty"`
+	At           time.Time `json:"at"`
+	Sequence     uint32    `json:"sequence"`
+	Session      string    `json:"session"`
 }
 
 // PlatformAttachment 验证文件句柄签名并还原附件。
