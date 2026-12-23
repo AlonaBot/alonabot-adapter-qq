@@ -53,6 +53,7 @@ alonabot plugin install --source AlonaBot/alonabot-adapter-qq
 | 图片 | 收发 | 收发 |
 | 语音、视频、文件 | 收发 | 接收 QQ 下发的附件；发送暂不支持 |
 | Markdown | 发送，需平台权限 | 发送，需平台权限 |
+| QQ 原生 Markdown（`qq.markdown`） | 原样发送 | 原样发送，需平台权限 |
 | 引用与回复 | 回复已接收消息，使用其 QQ 回复上下文 | 收发引用消息 |
 | 回调按钮、URL 按钮 | 随 Markdown 发送，需平台权限 | 随 Markdown 发送，需平台权限；频道私信按钮待实号确认 |
 | 主动发送 | 受账号授权与 QQ 配额约束 | 受账号授权与 QQ 配额约束 |

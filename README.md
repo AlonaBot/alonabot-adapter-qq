@@ -53,6 +53,7 @@ Use the [connection guide](docs/guide/en/usage.md) for Webhook or WebSocket setu
 | Images | Send and receive | Send and receive |
 | Voice, video, files | Send and receive | Receive attachments supplied by QQ; sending is not yet supported |
 | Markdown | Send; platform permission required | Send; platform permission required |
+| Native QQ Markdown (`qq.markdown`) | Send verbatim | Send verbatim with platform permission |
 | References and replies | Reply to received messages using their QQ reply context | Send and receive message references |
 | Callback and URL buttons | Send with Markdown; platform permission required | Send with Markdown; platform permission required; DM buttons await live confirmation |
 | Proactive messages | Subject to account permissions and QQ quotas | Subject to account permissions and QQ quotas |

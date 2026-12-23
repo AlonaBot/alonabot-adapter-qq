@@ -88,6 +88,7 @@ import (
  "github.com/AlonaBot/AlonaBot/sdk/button"
  "github.com/AlonaBot/AlonaBot/sdk/component"
  "github.com/AlonaBot/AlonaBot/sdk/message"
+ qqmessage "github.com/AlonaBot/alonabot-adapter-qq/message"
  "github.com/AlonaBot/AlonaBot/sdk/send"
 )
 //go:embed plugin.yaml
@@ -134,7 +135,7 @@ func New() *sdk.Plugin {
    }
   }
   options:=reply;options.Mention=c.Event().ChatType==message.ChatGroup
-  _,err:=c.Send(message.Chain{message.Markdown("choose"),message.Buttons([]message.Button{action.Button("确认",Value{Text:"selected"}),message.URLButton("文档","https://example.com")})},options)
+  _,err:=c.Send(message.Chain{qqmessage.Markdown("__choose__"),message.Buttons([]message.Button{action.Button("确认",Value{Text:"selected"}),message.URLButton("文档","https://example.com")})},options)
   return err
  })
  p.OnButton(action).Handle(func(c *sdk.ButtonContext,v Value) (handlerErr error) {
@@ -299,6 +300,8 @@ func run(ctx context.Context,mode string){
   if scene=="group" {
    content:=sent["markdown"].(map[string]any)["content"].(string)
    expect(strings.Contains(content,"<qqbot-at-user id=\"user\" />"),"QQ group mention must use the text interaction tag: %s",content)
+  } else {
+   expect(sent["markdown"].(map[string]any)["content"]=="__choose__","QQ Markdown changed: %v",sent)
   }
   expect(sent["msg_id"]==incoming["id"],"missing passive reply id: %v",sent)
   rows:=sent["keyboard"].(map[string]any)["content"].(map[string]any)["rows"].([]any)

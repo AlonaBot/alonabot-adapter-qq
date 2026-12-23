@@ -25,6 +25,7 @@ import (
 	"github.com/AlonaBot/alonabot-adapter-qq/internal/client"
 	"github.com/AlonaBot/alonabot-adapter-qq/internal/outbound"
 	"github.com/AlonaBot/alonabot-adapter-qq/internal/protocol"
+	qqmessage "github.com/AlonaBot/alonabot-adapter-qq/message"
 )
 
 const adapterID = protocol.AdapterID
@@ -79,6 +80,7 @@ func (a *Adapter) Registry() *adapter.Registry[*Instance] {
 		message.SourceHTTPSURL, message.SourceMediaRef, message.SourceIncoming, message.SourceInlineBase64,
 	}}
 	return adapter.NewRegistry[*Instance](adapterID, a.metadata).
+		Messages(qqmessage.MarkdownDef.Directions(false, true)).
 		Support(message.StandardText.Key(), adapter.FormatPolicy{}).
 		Support(message.StandardMention.Key(), adapter.FormatPolicy{}).
 		Support(message.StandardMarkdown.Key(), adapter.FormatPolicy{}).

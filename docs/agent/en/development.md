@@ -25,6 +25,7 @@ The root [`.pre-commit-config.yaml`](../../../.pre-commit-config.yaml) runs `gof
 ## Directory layout
 
 - `qq.go`: public `New() adapter.Adapter[*Instance]`. It embeds `plugin.yaml`, `adapter_config_schema.json` and `assets/` for ordinary Go builds and embedded hosts. CLI-injected resources take precedence.
+- The [public `message/` package](../../../message/) provides an outbound-only native QQ Markdown segment.
 - `internal/instance/` owns registration, configuration, lifecycle, Webhook and WebSocket reception, cursors, session state and send locking. It may use all four other internal packages.
 - `internal/inbound/` converts messages, attachments and button interactions into Core events. Its only internal dependency is `protocol`.
 - `internal/outbound/` plans messages, renders Markdown, prepares media, sends requests and builds receipts. It uses `client` and `protocol`.

@@ -6,6 +6,7 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
+	qqmessage "github.com/AlonaBot/alonabot-adapter-qq/message"
 )
 
 // FileType 标识 QQ 媒体上传协议中的文件类型。
@@ -59,6 +60,12 @@ func Plan(chain message.Chain, to string, imageOnly bool) ([]Part, *errcode.Erro
 			}
 		case message.MarkdownSegment:
 			part.Text, part.Markdown = s.Content, true
+		case message.ExtensionSegment:
+			payload, err := qqmessage.MarkdownDef.Decode(s)
+			if err != nil {
+				return nil, errcode.InvalidArgument.New(err.Error())
+			}
+			part.Text, part.Markdown = payload.Text, true
 		case message.MentionSegment:
 			part.Text = renderMention(s.ExternalUserID)
 			part.Markdown = true
