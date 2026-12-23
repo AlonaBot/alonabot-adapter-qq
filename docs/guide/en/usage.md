@@ -30,7 +30,7 @@ Merge this into the Core data directory's `core_config.json`:
 `app_secret` is a secret field and supports Core environment references. Keep credentials local. See [adapter_config_schema.json](../../../adapter_config_schema.json).
 
 - `mode`: `webhook` (default) or `websocket`, one transport per instance.
-- `sandbox`: defaults to `false`; enables the QQ sandbox API.
+- `sandbox`: defaults to `false`; enables the QQ sandbox API. Sandbox and production events are separate; if the account is online but receives no group messages, check this setting first.
 - `guild_messages`: `mentions` (default) subscribes to channel mentions; `all` subscribes to all channel messages and requires QQ permission.
 
 Restart or re-enable the instance through Core management after editing. One Adapter process can manage multiple isolated accounts.

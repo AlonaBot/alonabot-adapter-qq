@@ -41,17 +41,25 @@ type Attachment struct {
 	Size     uint64 `json:"size"`
 }
 
+// MessageElement 记录被引用消息的索引和内容。
+type MessageElement struct {
+	Index       string       `json:"msg_idx"`
+	Content     string       `json:"content"`
+	Attachments []Attachment `json:"attachments"`
+}
+
 // IncomingMessage 描述 QQ 消息创建事件。
 type IncomingMessage struct {
-	ID          string       `json:"id"`
-	Content     string       `json:"content"`
-	Timestamp   time.Time    `json:"timestamp"`
-	Author      User         `json:"author"`
-	GroupOpenID string       `json:"group_openid"`
-	ChannelID   string       `json:"channel_id"`
-	GuildID     string       `json:"guild_id"`
-	Mentions    []User       `json:"mentions"`
-	Attachments []Attachment `json:"attachments"`
+	ID          string           `json:"id"`
+	Content     string           `json:"content"`
+	Timestamp   time.Time        `json:"timestamp"`
+	Author      User             `json:"author"`
+	GroupOpenID string           `json:"group_openid"`
+	ChannelID   string           `json:"channel_id"`
+	GuildID     string           `json:"guild_id"`
+	Mentions    []User           `json:"mentions"`
+	Attachments []Attachment     `json:"attachments"`
+	Elements    []MessageElement `json:"msg_elements"`
 	Scene       struct {
 		Extensions []string `json:"ext"`
 	} `json:"message_scene"`
