@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -12,8 +13,9 @@ import (
 	"github.com/AlonaBot/alonabot-adapter-qq/internal/protocol"
 )
 
-// ReadPlatformFile 验证平台文件句柄，按 SDK 请求的范围读取 QQ 附件。
+// ReadPlatformFile 验证平台文件句柄，按范围读取 QQ 附件，返回数据、下一偏移量和结束标记。
 func (i *instance) ReadPlatformFile(ctx context.Context, fileID string, offset uint64, length uint32) ([]byte, uint64, bool, error) {
+	// 1. 验证读取长度和附件句柄后请求对应范围。
 	ctx, finish, err := i.operation(ctx)
 	if err != nil {
 		return nil, 0, false, err
@@ -31,36 +33,50 @@ func (i *instance) ReadPlatformFile(ctx context.Context, fileID string, offset u
 		return nil, 0, false, err
 	}
 	defer func() { _ = response.Body.Close() }()
-	total := file.Size
+
+	// 2. 部分响应按文件总长判断结束，完整响应多读一个字节探测剩余内容。
 	switch response.StatusCode {
+	case http.StatusRequestedRangeNotSatisfiable:
+		return nil, offset, true, nil
 	case http.StatusPartialContent:
-		_, tail, ok := strings.Cut(response.Header.Get("Content-Range"), "/")
+		span, tail, ok := strings.Cut(response.Header.Get("Content-Range"), "/")
 		if !ok {
 			return nil, 0, false, errors.New("QQ attachment response has no Content-Range total")
 		}
-		total, err = strconv.ParseUint(tail, 10, 64)
+		total, err := strconv.ParseUint(tail, 10, 64)
 		if err != nil {
 			return nil, 0, false, fmt.Errorf("parse QQ attachment length: %w", err)
 		}
+		var start, end uint64
+		if _, err := fmt.Sscanf(span, "bytes %d-%d", &start, &end); err != nil || start != offset || end < start || end >= total || span != fmt.Sprintf("bytes %d-%d", start, end) {
+			return nil, 0, false, fmt.Errorf("invalid QQ attachment Content-Range %q for offset %d", span+"/"+tail, offset)
+		}
+		data, err := io.ReadAll(io.LimitReader(response.Body, int64(length)))
+		if err != nil {
+			return nil, 0, false, err
+		}
+		next := offset + uint64(len(data))
+		return data, next, next >= total, nil
 	case http.StatusOK:
-		if response.ContentLength >= 0 {
-			total = uint64(response.ContentLength)
+		if offset > math.MaxInt64 {
+			return nil, offset, true, nil
 		}
-		if offset > 0 {
-			if _, err := io.CopyN(io.Discard, response.Body, int64(offset)); err != nil {
-				if errors.Is(err, io.EOF) {
-					return nil, total, true, nil
-				}
-				return nil, 0, false, err
+		if _, err := io.CopyN(io.Discard, response.Body, int64(offset)); err != nil {
+			if errors.Is(err, io.EOF) {
+				return nil, offset, true, nil
 			}
+			return nil, 0, false, err
 		}
+		data, err := io.ReadAll(io.LimitReader(response.Body, int64(length)+1))
+		if err != nil {
+			return nil, 0, false, err
+		}
+		eof := len(data) <= int(length)
+		if !eof {
+			data = data[:length]
+		}
+		return data, offset + uint64(len(data)), eof, nil
 	default:
 		return nil, 0, false, fmt.Errorf("QQ attachment HTTP %d", response.StatusCode)
 	}
-	data, err := io.ReadAll(io.LimitReader(response.Body, int64(length)))
-	if err != nil {
-		return nil, 0, false, err
-	}
-	eof := len(data) < int(length) || (total > 0 && offset+uint64(len(data)) >= total)
-	return data, total, eof, nil
 }
