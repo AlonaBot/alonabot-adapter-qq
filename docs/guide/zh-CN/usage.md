@@ -81,7 +81,7 @@ Core 的 `c.Reply` 使用管理员的回复配置。需要在发送消息链时�
 
 Markdown 图文在发送前读取 PNG、JPEG 或 GIF 的实际尺寸；WebP 使用 QQ 允许的省略尺寸语法。公网图片使用 HTTPS URL；Core 媒体和内联 Base64 图片通过 QQ 素材管理接口上传，使用 `qqbot-media://` 引用，单图上限为 10 MiB。发送确认后删除本次上传素材以释放配额，QQ 已转存的历史消息保留；投递结果未知时保留素材并记录标识，清理失败同样记录原因。读取、解析或上传失败会在发送消息前返回完整错误。
 
-群/C2C 先上传媒体再发送 `file_info`。HTTPS 来源直接交给 QQ；Core 媒体令牌通过 `Core.MediaURL` 签发临时 URL，需将 Core `base_url` 配置为 QQ 可访问的公网 HTTPS 地址，并代理 `/media/`。频道及频道私信图片通过 multipart 流式读取 Core 媒体。5 MiB 以内的内联 Base64 在群/C2C 使用 `file_data` 直接上传；更大内容先经 `sdk/media.Upload` 上传到 Core。
+群/C2C 先上传媒体再发送 `file_info`。HTTPS 来源直接交给 QQ；5 MiB 以内的 Core 媒体使用 `file_data` 直接上传；更大的 Core 媒体通过 `Core.MediaURL` 签发临时 URL，需将 Core `base_url` 配置为 QQ 可访问的公网 HTTPS 地址，并代理 `/media/`。频道及频道私信图片通过 multipart 流式读取 Core 媒体。5 MiB 以内的内联 Base64 在群/C2C 使用 `file_data` 直接上传；更大内容先经 `sdk/media.Upload` 上传到 Core。
 
 适配器不转码。群/C2C 语音优先提供 SILK；其他格式以平台权限和响应为准。入站附件按需分块读取，签名文件句柄随账号凭证轮换失效，平台下载 URL 到期后读取会返回错误。
 

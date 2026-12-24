@@ -21,7 +21,7 @@ import (
 )
 
 const (
-	// QQ file_data 直接上传上限为 5 MiB，较大媒体使用 Core 临时 URL。
+	// QQ file_data 直接上传上限为 5 MiB，较大的 Core 媒体使用临时 URL。
 	directMediaMaxBytes = 5 << 20
 	expiredMessageID    = 40034005
 	expiredReplyID      = 40034036
@@ -109,7 +109,17 @@ func (s *Sender) Send(ctx context.Context, scene, id string, parts []Part, reply
 			}
 			continue
 		} else {
-			address, err = s.mediaURL(ctx, *part.Media)
+			var inline string
+			if part.Media.MediaRef != "" {
+				inline, err = s.directMedia(ctx, *part.Media)
+			}
+			if err == nil && inline != "" {
+				parts[index].Media = &message.MediaSource{InlineBase64: inline}
+				continue
+			}
+			if err == nil {
+				address, err = s.mediaURL(ctx, *part.Media)
+			}
 		}
 		if err != nil {
 			if code := errcode.Of(err); code != 0 {
@@ -325,6 +335,20 @@ func sendError(c *client.Client, err error, attempted bool) (*errcode.Error, mes
 	}
 
 	return code.New(c.Safe(err).Error()), status
+}
+
+// directMedia 读取可直接上传的 Core 媒体，使 Core 没有公网地址时也能发送。超过直接上传上限时返回空字符串。
+func (s *Sender) directMedia(ctx context.Context, source message.MediaSource) (string, error) {
+	reader, err := s.mediaReader(ctx, source)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = reader.Close() }()
+	data, err := io.ReadAll(io.LimitReader(reader, directMediaMaxBytes+1))
+	if err != nil || len(data) > directMediaMaxBytes {
+		return "", err
+	}
+	return base64.StdEncoding.EncodeToString(data), nil
 }
 
 func (s *Sender) mediaURL(ctx context.Context, source message.MediaSource) (string, error) {
