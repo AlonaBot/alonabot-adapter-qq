@@ -3,6 +3,7 @@ package message
 
 import (
 	"github.com/AlonaBot/AlonaBot/sdk/adapter"
+	"github.com/AlonaBot/AlonaBot/sdk/adapter/format"
 	sdkmessage "github.com/AlonaBot/AlonaBot/sdk/message"
 )
 
@@ -14,7 +15,7 @@ type MarkdownPayload struct {
 }
 
 // MarkdownDef 定义仅供出站的 qq.markdown 格式，版本为 1。
-var MarkdownDef = sdkmessage.Define[MarkdownPayload](qq).Name("markdown").
+var MarkdownDef = format.Define[MarkdownPayload](qq).Name("markdown").
 	Description("Send text verbatim as QQ Markdown content. Callers must escape external text.").
 	Example(MarkdownPayload{Text: "**Title**"})
 

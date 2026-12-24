@@ -21,6 +21,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/component"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
+	"github.com/AlonaBot/AlonaBot/sdk/permission/request"
 	"github.com/AlonaBot/AlonaBot/sdk/web"
 	"github.com/AlonaBot/alonabot-adapter-qq/internal/client"
 	"github.com/AlonaBot/alonabot-adapter-qq/internal/outbound"
@@ -97,7 +98,7 @@ func (a *Adapter) Registry() *adapter.Registry[*Instance] {
 // RegisterHTTP 为当前 Session 登记由 QQ 签名认证的公开回调入口。
 func (a *Adapter) RegisterHTTP(routes web.Registrar) {
 	routes.HTTP(http.MethodPost, webhookPath).
-		Auth(web.AuthPlatformToken).
+		Permission(request.Anyone).
 		Handle(http.HandlerFunc(a.webhook))
 }
 
