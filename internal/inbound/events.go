@@ -189,7 +189,8 @@ func quoted(key ed25519.PrivateKey, session, index string, elements []protocol.M
 		return quote, nil
 	}
 	for _, element := range elements {
-		if element.Index != index {
+		// 引用合并转发时，QQ 下发的原文不带索引。
+		if element.Index != "" && element.Index != index {
 			continue
 		}
 		content, err := contentChain(key, element.Content, element.Attachments)
