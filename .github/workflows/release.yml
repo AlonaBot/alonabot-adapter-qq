@@ -8,6 +8,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
 jobs:
   quality:
     name: Release quality gate
@@ -16,7 +20,6 @@ jobs:
       ref: refs/tags/${{ github.ref_name }}
 
   release:
-    needs: quality
     permissions:
       contents: write
     runs-on: ubuntu-latest
@@ -25,21 +28,33 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
-        with:
-          go-version-file: go.mod
-
-      - name: Build matching SDK CLI with component toolchain
-        run: |
-          go mod download github.com/AlonaBot/AlonaBot
-          env GOTOOLCHAIN="$(go env GOVERSION)" go -C "$(go list -m -f '{{.Dir}}' github.com/AlonaBot/AlonaBot)" install ./cmd/alonabot
+      - uses: AlonaBot/AlonaBot/.github/actions/go-environment@34c2e5f8a794ceda8f18843cfff898d57f505f8c
+      - uses: AlonaBot/AlonaBot/.github/actions/prepare-sdk-cli@34c2e5f8a794ceda8f18843cfff898d57f505f8c
 
       - name: Package five platforms
         run: scripts/release.sh "$GITHUB_REF_NAME" "$GITHUB_REPOSITORY"
 
-      - name: Publish GitHub Release
+      - uses: AlonaBot/AlonaBot/.github/actions/verify-component@34c2e5f8a794ceda8f18843cfff898d57f505f8c
+        env:
+          TAG: ${{ github.ref_name }}
+        with:
+          out: dist
+      - name: Create release draft
         env:
           GH_TOKEN: ${{ github.token }}
         run: >-
           gh release create "$GITHUB_REF_NAME" dist/*.tar.gz
-          --title "$GITHUB_REF_NAME" --notes-file dist/notes.md --verify-tag
+          --title "$GITHUB_REF_NAME" --notes-file dist/notes.md --verify-tag --draft
+
+  publish:
+    needs: [quality, release]
+    runs-on: ubuntu-latest
+    environment: release-approval
+    permissions:
+      contents: write
+    steps:
+      - name: Publish approved draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
