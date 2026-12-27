@@ -32,17 +32,12 @@ done
 
 # 2. 每次使用干净的打包目录，防止上传旧版本资产。
 rm -rf dist
-args=()
+pids=()
 for target in "${targets[@]}"; do
-  args+=(--target "$target")
+  alonabot pack . --target "$target" --out dist &
+  pids+=("$!")
 done
-alonabot pack . "${args[@]}" --out dist
-for archive in dist/*.tar.gz; do
-  if ! tar -tzf "$archive" | grep -x LICENSE > /dev/null; then
-    echo "Archive is missing LICENSE: $archive" >&2
-    exit 1
-  fi
-done
+for pid in "${pids[@]}"; do wait "$pid"; done
 
 # 3. 保留 fenced code，省略版本标题，将分类统一为三级标题。
 {

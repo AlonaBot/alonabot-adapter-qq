@@ -20,6 +20,8 @@ alonabot pack . --target linux/amd64 --out bin
 bash scripts/release.sh v0.1.0 AlonaBot/alonabot-adapter-qq
 ```
 
-脚本检查版本、source、双语 changelog 和归档中的 `LICENSE`，打包五平台并生成双语发布说明。工作流将归档发布为 GitHub Release。本次实现交付到 PR；标签、合并和发行由维护者执行。
+脚本检查版本、source、双语 changelog，打包五平台并生成双语发布说明。工作流将归档发布为 GitHub Release。本次实现交付到 PR；标签、合并和发行由维护者执行。
 
 版本说明应区分模拟平台验证与真实 QQ 联调，保留账号权限、频道能力及 WebSocket 可用性的实际限制。
+
+工作流核对五个平台的归档，在临时 Core 中安装并启用 Linux amd64 包。完整检查通过且草稿就绪后，由 `FlanChanXwO` 在 `release-approval` 批准公开发行。

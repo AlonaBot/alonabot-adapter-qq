@@ -20,6 +20,8 @@ The [Release workflow](../../../.github/workflows/release.yml) uses the SDK vers
 bash scripts/release.sh v0.1.0 AlonaBot/alonabot-adapter-qq
 ```
 
-The script checks version, source, bilingual changelogs and archived `LICENSE`, packages five platforms and generates bilingual release notes. The workflow publishes the archives as a GitHub Release. This implementation is delivered as a PR; maintainers control tags, merge and publication.
+The script checks version, source, bilingual changelogs, packages five platforms and generates bilingual release notes. The workflow publishes the archives as a GitHub Release. This implementation is delivered as a PR; maintainers control tags, merge and publication.
 
 Release notes distinguish simulated verification from live QQ testing and retain actual account permission, channel capability and WebSocket availability restrictions.
+
+The workflow verifies all five targets and installs and activates the Linux amd64 archive in a temporary Core. Once checks pass and the draft is ready, `FlanChanXwO` approves publication in `release-approval`.
