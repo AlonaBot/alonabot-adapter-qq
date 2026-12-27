@@ -96,11 +96,10 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+      - uses: AlonaBot/AlonaBot/.github/actions/go-environment@main
         if: needs.repository.outputs.has_go == 'true' || needs.repository.outputs.has_component == 'true'
         with:
-          go-version-file: go.mod
-          cache: false
+          cache-dependency-path: go.sum
       - name: Check Go formatting
         if: needs.repository.outputs.has_go == 'true'
         shell: bash
@@ -111,13 +110,9 @@ jobs:
             printf '%s\n' "$unformatted"
             exit 1
           fi
-      - name: Build matching SDK CLI with component toolchain
+      - uses: AlonaBot/AlonaBot/.github/actions/prepare-sdk-cli@main
         if: needs.repository.outputs.has_component == 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          go mod download github.com/AlonaBot/AlonaBot
-          env GOTOOLCHAIN="$(go env GOVERSION)" go -C "$(go list -m -f '{{.Dir}}' github.com/AlonaBot/AlonaBot)" install ./cmd/alonabot
+
       - name: Run static analysis
         if: needs.repository.outputs.has_go == 'true'
         run: go vet ./...

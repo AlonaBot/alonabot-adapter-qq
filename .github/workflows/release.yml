@@ -1,42 +1,104 @@
-# 按版本标签构建插件五平台归档，并发布双语版本说明。
+# 先完成组件检查、五平台打包和安装包验证，再经人工批准公开发行。
 name: Release
-
 on:
   push:
-    tags: ["v*"]
-
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag
+        required: true
 permissions:
   contents: read
-
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
 jobs:
-  release:
+  prepare:
+    name: Verify and prepare release
+    runs-on: ubuntu-latest
     permissions:
       contents: write
-    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          ref: ${{ env.TAG }}
           persist-credentials: false
-
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+      - uses: AlonaBot/AlonaBot/.github/actions/go-environment@main
         with:
-          go-version-file: go.mod
-
-      - name: Build matching SDK CLI with component toolchain
+          cache-dependency-path: go.sum
+      - uses: AlonaBot/AlonaBot/.github/actions/prepare-sdk-cli@main
+      - name: Verify version
+        shell: bash
         run: |
-          go mod download github.com/AlonaBot/AlonaBot
-          env GOTOOLCHAIN="$(go env GOVERSION)" go -C "$(go list -m -f '{{.Dir}}' github.com/AlonaBot/AlonaBot)" install ./cmd/alonabot
-
-      - run: go test -count=1 ./...
-      - run: go vet ./...
-      - run: alonabot check .
-
+          test "$(sed -n 's/^version: *//p' plugin.yaml)" = "${TAG#v}"
+      - name: Run component checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          go vet ./...
+          alonabot check .
+          alonabot test .
+      - name: Run release tests
+        shell: bash
+        run: go test -count=1 ./...
       - name: Package five platforms
-        run: scripts/release.sh "$GITHUB_REF_NAME" "$GITHUB_REPOSITORY"
-
-      - name: Publish GitHub Release
+        uses: AlonaBot/AlonaBot/.github/actions/package-component@main
+        with:
+          out: release-assets
+      - name: Verify release archives
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          packages=(release-assets/*.tar.gz)
+          test "${#packages[@]}" -eq 5
+          for package in "${packages[@]}"; do
+            temporary_directory=$(mktemp -d)
+            tar -xzf "$package" -C "$temporary_directory"
+            test -n "$(find "$temporary_directory" -name plugin.yaml -print -quit)"
+            rm -rf "$temporary_directory"
+          done
+      - name: Prepare bilingual release notes
+        shell: bash
+        run: |
+          set -euo pipefail
+          notes="$RUNNER_TEMP/release-notes.md"
+          {
+            for locale in en-US zh-CN; do
+              if [ "$locale" = en-US ]; then printf '## English\n\n'; else printf '\n## 简体中文\n\n'; fi
+              awk '
+                /^ {0,3}(`{3,}|~{3,})/ {
+                  marker = $0; sub(/^ */, "", marker)
+                  character = substr(marker, 1, 1)
+                  sub(character == "`" ? "[^`].*$" : "[^~].*$", "", marker)
+                  if (!fence) { fence = character; width = length(marker) }
+                  else if (character == fence && length(marker) >= width && $0 ~ ("^ *" fence "+[[:space:]]*$")) { fence = "" }
+                  print; next
+                }
+                !fence && !version && /^#{1,2} / { version = 1; next }
+                !fence && /^#{1,6} / { sub(/^#+ /, "### ") }
+                { print }
+              ' "changelog/${TAG#v}/$locale.md"
+            done
+          } > "$notes"
+          gh release create "$TAG" --verify-tag --draft --title "$TAG" --notes-file "$notes" release-assets/*.tar.gz
+  publish:
+    name: Publish approved release
+    needs: prepare
+    runs-on: ubuntu-latest
+    environment:
+      name: release-approval
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.TAG }}
+          persist-credentials: false
+      - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: >-
-          gh release create "$GITHUB_REF_NAME" dist/*.tar.gz
-          --title "$GITHUB_REF_NAME" --notes-file dist/notes.md --verify-tag
+        run: gh release edit "$TAG" --draft=false --latest
