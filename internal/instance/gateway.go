@@ -17,8 +17,9 @@ import (
 )
 
 const (
-	// QQ 协议要求连接故障后重新获取网关；间隔避免断网时的忙循环。
+	// 重连间隔避免断网时的忙循环。
 	reconnectInterval   = time.Second
+	gatewayRateLimited  = 40023001
 	groupAndC2CIntent   = 1 << 25
 	interactionIntent   = 1 << 26
 	directMessageIntent = 1 << 12
@@ -29,6 +30,7 @@ const (
 var errGatewayReconnect = errors.New("QQ gateway requested reconnect")
 
 type gateway struct {
+	url          string
 	conn         *websocket.Conn
 	interval     time.Duration
 	sequence     atomic.Int64 // 接收协程推进，心跳协程读取。
@@ -38,15 +40,24 @@ type gateway struct {
 
 func (g *gateway) close() { _ = g.conn.CloseNow() }
 
-func (i *instance) connect(ctx context.Context) (*gateway, error) {
-	// 1. 每次连接读取平台网关并验证 Hello 提供的心跳周期。
-	var address struct {
-		URL string `json:"url"`
+// connect 复用上次的网关地址。首次连接或旧地址失效时重新查询，查询受限时保留原地址。
+func (i *instance) connect(ctx context.Context, url string, refresh bool) (*gateway, error) {
+	// 1. 确定接入点并验证 Hello 提供的心跳周期。
+	if url == "" || refresh {
+		var address struct {
+			URL string `json:"url"`
+		}
+		if err := i.client.Call(ctx, http.MethodGet, "/gateway", nil, &address); err != nil {
+			rejected, ok := errors.AsType[*client.APIError](err)
+			if url == "" || !ok || rejected.Status != http.StatusBadRequest || rejected.Code != gatewayRateLimited {
+				return nil, err
+			}
+			slog.Warn(fmt.Sprintf("QQ %s gateway lookup was rate limited; reconnecting to the previous endpoint: %v", i.id, i.client.Safe(err)), "instance_id", i.id)
+		} else {
+			url = address.URL
+		}
 	}
-	if err := i.client.Call(ctx, http.MethodGet, "/gateway", nil, &address); err != nil {
-		return nil, err
-	}
-	conn, response, err := websocket.Dial(ctx, address.URL, &websocket.DialOptions{HTTPClient: i.client.HTTP})
+	conn, response, err := websocket.Dial(ctx, url, &websocket.DialOptions{HTTPClient: i.client.HTTP})
 	if err != nil {
 		if response != nil {
 			_ = response.Body.Close()
@@ -55,7 +66,7 @@ func (i *instance) connect(ctx context.Context) (*gateway, error) {
 	}
 	// 官方事件体可能含多附件，使用平台/宿主预算，移除库的默认 32 KiB 限制。
 	conn.SetReadLimit(-1)
-	g := &gateway{conn: conn}
+	g := &gateway{conn: conn, url: url}
 	failed := true
 	defer func() {
 		if failed {
@@ -158,6 +169,8 @@ func (i *instance) runGateway(g *gateway) {
 			slog.Warn(fmt.Sprintf("QQ %s gateway disconnected; reconnecting: %v", i.id, i.client.Safe(err)), "instance_id", i.id, "error", i.client.Safe(err))
 		}
 		i.reportConnection(err)
+		previous := g.url
+		refresh := errors.Is(err, errGatewayReconnect)
 		for {
 			timer := time.NewTimer(reconnectInterval)
 			select { // 连接恢复属于平台协议，停止实例时立即打断等待。
@@ -167,10 +180,11 @@ func (i *instance) runGateway(g *gateway) {
 			case <-timer.C:
 			}
 			var connectErr error
-			g, connectErr = i.connect(i.ctx)
+			g, connectErr = i.connect(i.ctx, previous, refresh)
 			if connectErr == nil {
 				break
 			}
+			refresh = true
 			// 401 表示缓存的令牌已失效，下次连接会重新获取；429 等待后重试。
 			var rejected *client.APIError
 			if errors.As(connectErr, &rejected) && rejected.Status >= 400 && rejected.Status < 500 && rejected.Status != http.StatusUnauthorized && rejected.Status != http.StatusTooManyRequests {

@@ -149,7 +149,7 @@ func (a *Adapter) Start(ctx *adapter.Context) (*Instance, error) {
 	var connection *gateway
 	if config.Mode == "websocket" {
 		var err error
-		connection, err = i.connect(ctx)
+		connection, err = i.connect(ctx, "", false)
 		if err != nil {
 			cancel()
 			return nil, startError(c, err)
