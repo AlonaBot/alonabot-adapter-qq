@@ -51,6 +51,14 @@ Your deployment supplies the HTTPS domain and certificate. Start the Core instan
 
 Set `mode` to `websocket`. The Adapter obtains the gateway, authenticates, follows QQ's heartbeat interval, saves its Session/processed sequence and resumes after disconnects. The account shows **Reconnecting** with the reason in the meantime. No inbound callback is needed. Confirm account-specific WebSocket availability during live testing: older SDK deprecation notices and current API documentation differ in age.
 
+## A wake word gets no reply in a group
+
+Send the wake word on its own, then mention the bot with the same word in the same group. Compare the events QQ delivers over Webhook or WebSocket.
+
+- If neither arrives, check that `sandbox` matches the group environment. Use `false` for production groups. WebSocket `READY` confirms the connection to the selected environment only.
+- If only `GROUP_AT_MESSAGE_CREATE` arrives, check whether the group allows the bot to receive all messages. For Webhook, also check the `GROUP_MESSAGE_CREATE` subscription. The bot needs the ordinary message to detect a wake word in it.
+- If `GROUP_MESSAGE_CREATE` arrives, check the Agent Profile for this group. Include `wake_word` in `triggers` and the test word in `wake_words`.
+
 ## Sessions and content
 
 | Content | QQ group / C2C | Channel / channel DM |

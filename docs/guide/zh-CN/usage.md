@@ -51,6 +51,14 @@ https://YOUR_DOMAIN/plugins/alonabot-adapter-qq/webhook/main
 
 将 `mode` 改为 `websocket`。适配器获取网关、鉴权并按 QQ 提供的周期发送心跳，保存 Session 与已处理序号，断线后按协议恢复，期间账号显示「重连中」和原因。此模式无需入站回调地址。账号是否仍允许使用 WebSocket，需由真实账号联调确认；SDK 的旧下线说明与现行平台文档存在时间差异。
 
+## 群聊唤醒词没有触发回复
+
+在同一个群里先单独发送唤醒词，再 @ 机器人发送相同的词。对照 QQ 推送的事件类型，Webhook 和 WebSocket 都适用。
+
+- 两条都没收到时，先核对实例的 `sandbox` 与目标群所在环境。正式群使用 `false`。WebSocket 返回 `READY` 只说明当前环境的连接已就绪。
+- 只收到 `GROUP_AT_MESSAGE_CREATE` 时，检查群内机器人是否获准接收全部消息。使用 Webhook 时还要核对 `GROUP_MESSAGE_CREATE` 订阅。仅靠 @ 消息无法触发普通群消息中的唤醒词。
+- 已收到 `GROUP_MESSAGE_CREATE` 时，检查当前群所用 Agent Profile 的 `triggers` 是否包含 `wake_word`，并确认 `wake_words` 包含测试词。
+
 ## 会话与内容
 
 | 内容 | QQ 群 / C2C | 频道 / 频道私信 |
