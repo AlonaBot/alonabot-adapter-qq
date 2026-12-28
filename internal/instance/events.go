@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -47,7 +48,7 @@ func (i *instance) dispatch(ctx context.Context, p protocol.Payload, raw []byte)
 	event, reply, err := inbound.Convert(p, raw, i.id, i.account.ID, i.config.AppID, i.key, i.lookupMessage)
 	if err != nil {
 		// 重推同一事件不会得到不同结果，记录后跳过，避免阻塞后续消息。
-		slog.Error("QQ skipped an event that could not be converted", "instance_id", i.id, "event", p.Event, "event_id", p.ID, "error", i.client.Safe(err))
+		slog.Error(fmt.Sprintf("QQ %s skipped an event that could not be converted (event %q, id %q): %v", i.id, p.Event, p.ID, i.client.Safe(err)), "instance_id", i.id, "event", p.Event, "event_id", p.ID, "error", i.client.Safe(err))
 		return i.saveSequence(ctx, p.Sequence)
 	}
 	if reply == nil {
@@ -110,7 +111,7 @@ func (i *instance) dispatch(ctx context.Context, p protocol.Payload, raw []byte)
 	}
 	if reply.CallbackID != "" {
 		if err := i.client.Call(ctx, http.MethodPut, "/interactions/"+url.PathEscape(reply.CallbackID), map[string]int{"code": 0}, nil); err != nil {
-			slog.Warn("QQ interaction acknowledgement failed", "instance_id", i.id, "error", i.client.Safe(err))
+			slog.Warn(fmt.Sprintf("QQ %s interaction acknowledgement failed (event %q, id %q): %v", i.id, p.Event, p.ID, i.client.Safe(err)), "instance_id", i.id, "error", i.client.Safe(err))
 		}
 	}
 	if event != nil {

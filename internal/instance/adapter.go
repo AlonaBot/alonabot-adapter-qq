@@ -118,7 +118,7 @@ func (a *Adapter) Start(ctx *adapter.Context) (*Instance, error) {
 	if config.GuildMessages != "mentions" && config.GuildMessages != "all" {
 		return nil, errors.New("guild_messages must be mentions or all")
 	}
-	slog.Info("QQ instance is starting", "instance_id", ctx.InstanceID, "mode", config.Mode, "guild_messages", config.GuildMessages)
+	slog.Info(fmt.Sprintf("QQ %s instance is starting (mode=%v)", ctx.InstanceID, config.Mode), "instance_id", ctx.InstanceID, "mode", config.Mode, "guild_messages", config.GuildMessages)
 
 	c := client.New(config.AppID, config.AppSecret, config.Sandbox)
 	var account struct {
@@ -172,7 +172,7 @@ func (a *Adapter) Start(ctx *adapter.Context) (*Instance, error) {
 		go i.runGateway(connection)
 	} else {
 		close(i.done)
-		slog.Info("QQ webhook instance is ready and waiting for signed callbacks", "instance_id", i.id, "path", webhookPath+i.id)
+		slog.Info(fmt.Sprintf("QQ %s webhook instance is ready and waiting for signed callbacks", i.id), "instance_id", i.id, "path", webhookPath+i.id)
 	}
 	return i, nil
 }
@@ -213,7 +213,7 @@ func (i *instance) Stop(ctx context.Context) error {
 	i.opMu.Unlock()
 	select {
 	case <-drained:
-		slog.Info("QQ instance stopped", "instance_id", i.id, "mode", i.config.Mode)
+		slog.Info(fmt.Sprintf("QQ %s instance stopped (mode=%v)", i.id, i.config.Mode), "instance_id", i.id, "mode", i.config.Mode)
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()
