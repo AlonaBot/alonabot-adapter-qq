@@ -26,6 +26,8 @@ const (
 	guildMessageIntent  = 1 << 9
 )
 
+var errGatewayReconnect = errors.New("QQ gateway requested reconnect")
+
 type gateway struct {
 	conn         *websocket.Conn
 	interval     time.Duration
@@ -150,7 +152,11 @@ func (i *instance) runGateway(g *gateway) {
 				return
 			}
 		}
-		slog.Warn("QQ gateway disconnected; reconnecting", "instance_id", i.id, "error", i.client.Safe(err))
+		if errors.Is(err, errGatewayReconnect) {
+			slog.Debug(fmt.Sprintf("QQ %s gateway requested reconnect for account %s", i.id, i.account.ID), "instance_id", i.id, "account_id", i.account.ID)
+		} else {
+			slog.Warn(fmt.Sprintf("QQ %s gateway disconnected; reconnecting: %v", i.id, i.client.Safe(err)), "instance_id", i.id, "error", i.client.Safe(err))
+		}
 		i.reportConnection(err)
 		for {
 			timer := time.NewTimer(reconnectInterval)
@@ -171,7 +177,7 @@ func (i *instance) runGateway(g *gateway) {
 				i.fail(connectErr)
 				return
 			}
-			slog.Warn("QQ gateway reconnect failed", "instance_id", i.id, "error", i.client.Safe(connectErr))
+			slog.Warn(fmt.Sprintf("QQ %s gateway reconnect failed: %v", i.id, i.client.Safe(connectErr)), "instance_id", i.id, "error", i.client.Safe(connectErr))
 			i.reportConnection(connectErr)
 		}
 	}
@@ -221,7 +227,7 @@ func (i *instance) receiveGateway(g *gateway) error {
 				return err
 			}
 		case opReconnect:
-			return errors.New("QQ gateway requested reconnect")
+			return errGatewayReconnect
 		case opInvalidSession:
 			var resumable bool
 			if err := json.Unmarshal(p.Body, &resumable); err != nil {
@@ -250,7 +256,7 @@ func (i *instance) receiveGateway(g *gateway) error {
 				err = i.saveSequence(ctx, p.Sequence)
 				i.receiveMu.Unlock()
 				if err == nil {
-					slog.Info("QQ gateway authenticated and connected", "instance_id", i.id, "account_id", i.account.ID)
+					slog.Info(fmt.Sprintf("QQ %s gateway authenticated and connected (account_id=%v)", i.id, i.account.ID), "instance_id", i.id, "account_id", i.account.ID)
 					i.reportConnection(nil)
 				}
 			case "RESUMED":
@@ -258,7 +264,7 @@ func (i *instance) receiveGateway(g *gateway) error {
 				err = i.saveSequence(ctx, p.Sequence)
 				i.receiveMu.Unlock()
 				if err == nil {
-					slog.Info("QQ gateway session resumed", "instance_id", i.id, "account_id", i.account.ID)
+					slog.Debug(fmt.Sprintf("QQ %s gateway session resumed (account_id=%v)", i.id, i.account.ID), "instance_id", i.id, "account_id", i.account.ID)
 					i.reportConnection(nil)
 				}
 			default:
@@ -283,16 +289,16 @@ func (i *instance) reportConnection(cause error) {
 		safe = errcode.Unavailable.New(i.client.Safe(cause).Error())
 	}
 	if err := i.core.ReportConnection(i.ctx, safe); err != nil && i.ctx.Err() == nil {
-		slog.Warn("QQ gateway connection state report failed", "instance_id", i.id, "error", i.client.Safe(err))
+		slog.Warn(fmt.Sprintf("QQ %s gateway connection state report failed: %v", i.id, i.client.Safe(err)), "instance_id", i.id, "error", i.client.Safe(err))
 	}
 }
 
 // fail 记录脱敏后的致命故障，上报实例失败供管理端展示，再停止连接。
 func (i *instance) fail(err error) {
 	safe := i.client.Safe(err)
-	slog.Error("QQ instance failed", "instance_id", i.id, "mode", i.config.Mode, "error", safe)
+	slog.Error(fmt.Sprintf("QQ %s instance failed (mode=%v): %v", i.id, i.config.Mode, safe), "instance_id", i.id, "mode", i.config.Mode, "error", safe)
 	if reportErr := i.core.ReportFailure(i.ctx, errcode.Unavailable.New(safe.Error())); reportErr != nil {
-		slog.Error("QQ instance failure report failed", "instance_id", i.id, "error", reportErr)
+		slog.Error(fmt.Sprintf("QQ %s instance failure report failed: %v", i.id, reportErr), "instance_id", i.id, "error", reportErr)
 	}
 	i.cancel()
 }

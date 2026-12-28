@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -35,10 +36,10 @@ func (a *Adapter) webhook(w http.ResponseWriter, r *http.Request) {
 	interrupt := context.AfterFunc(ctx, func() {
 		// Server 的 Body.Read 由套接字读取驱动，取消 context 还需打断实际读取。
 		if err := http.NewResponseController(w).SetReadDeadline(time.Now()); err != nil && !errors.Is(err, http.ErrNotSupported) {
-			slog.Warn("QQ webhook read interruption failed", "error", err)
+			slog.Warn(fmt.Sprintf("QQ %s webhook read interruption failed: %v", i.id, err), "instance_id", i.id, "error", err)
 		}
 		if err := r.Body.Close(); err != nil {
-			slog.Warn("QQ webhook body close failed", "error", err)
+			slog.Warn(fmt.Sprintf("QQ %s webhook body close failed: %v", i.id, err), "instance_id", i.id, "error", err)
 		}
 	})
 	defer interrupt()
@@ -52,7 +53,7 @@ func (a *Adapter) webhook(w http.ResponseWriter, r *http.Request) {
 	signature, err := hex.DecodeString(r.Header.Get("X-Signature-Ed25519"))
 	timestamp := r.Header.Get("X-Signature-Timestamp")
 	if err != nil || timestamp == "" || !ed25519.Verify(i.key.Public().(ed25519.PublicKey), append([]byte(timestamp), body...), signature) {
-		slog.Warn("QQ webhook signature verification failed", "instance_id", i.id)
+		slog.Warn(fmt.Sprintf("QQ %s webhook signature verification failed", i.id), "instance_id", i.id)
 		http.Error(w, "invalid QQ webhook signature", http.StatusUnauthorized)
 		return
 	}
@@ -74,11 +75,11 @@ func (a *Adapter) webhook(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		sig := ed25519.Sign(i.key, []byte(challenge.EventTS+challenge.PlainToken))
-		slog.Info("QQ webhook callback verified", "instance_id", i.id)
+		slog.Info(fmt.Sprintf("QQ %s webhook callback verified", i.id), "instance_id", i.id)
 		writeJSON(w, map[string]string{"plain_token": challenge.PlainToken, "signature": hex.EncodeToString(sig)})
 	case opDispatch:
 		if err := i.dispatch(ctx, p, body); err != nil {
-			slog.Error("QQ webhook event delivery failed", "instance_id", i.id, "error", i.client.Safe(err))
+			slog.Error(fmt.Sprintf("QQ %s webhook event delivery failed (event %q, id %q): %v", i.id, p.Event, p.ID, i.client.Safe(err)), "instance_id", i.id, "error", i.client.Safe(err))
 			w.WriteHeader(http.StatusInternalServerError)
 			writeJSON(w, map[string]int{"op": opCallbackACK, "d": 1})
 			return
