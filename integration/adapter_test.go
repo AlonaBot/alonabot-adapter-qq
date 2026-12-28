@@ -163,6 +163,7 @@ import (
  "os"
  "strings"
  "sync"
+ "sync/atomic"
  "time"
  "github.com/AlonaBot/AlonaBot/embedded"
  qq "github.com/AlonaBot/alonabot-adapter-qq"
@@ -196,6 +197,8 @@ func run(ctx context.Context,mode string){
  var materialSHA1 string
  var materialActive bool
  sends:=make(chan map[string]any,32)
+ var lookups atomic.Int32
+ var retired atomic.Bool
  gateway:=make(chan *websocket.Conn,1)
  handler:=http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
   switch {
@@ -203,14 +206,30 @@ func run(ctx context.Context,mode string){
   case r.URL.Path=="/users/@me":
    expect(r.Header.Get("Authorization")=="QQBot token","missing QQ authentication")
    jsonResponse(w,map[string]string{"id":"bot","username":"QQ bot"})
-  case r.URL.Path=="/gateway":jsonResponse(w,map[string]string{"url":"ws"+strings.TrimPrefix(endpoint,"http")+"/ws"})
-  case r.URL.Path=="/ws":
+  case r.URL.Path=="/gateway":
+   path:="/ws"
+   switch lookups.Add(1) {
+   case 2:
+    w.WriteHeader(http.StatusBadRequest)
+    jsonResponse(w,map[string]int{"err_code":40023001})
+    return
+   case 3: path="/new-ws"
+   }
+   jsonResponse(w,map[string]string{"url":"ws"+strings.TrimPrefix(endpoint,"http")+path})
+  case r.URL.Path=="/ws" || r.URL.Path=="/new-ws":
+   if r.URL.Path=="/ws" && retired.Load() {w.WriteHeader(http.StatusGone);return}
    c,err:=websocket.Accept(w,r,nil);check(err)
    encoded,_:=json.Marshal(map[string]any{"op":10,"d":map[string]int{"heartbeat_interval":1000}})
    check(c.Write(ctx,websocket.MessageText,encoded))
    _,raw,err:=c.Read(ctx);check(err)
-   var auth map[string]any;check(json.Unmarshal(raw,&auth));expect(auth["op"]==float64(2),"expected identify: %s",raw)
-   writeWS(ctx,c,map[string]any{"op":0,"s":1,"t":"READY","d":map[string]string{"session_id":"session"}})
+   var auth map[string]any;check(json.Unmarshal(raw,&auth))
+   if lookups.Load()==1 {
+    expect(auth["op"]==float64(2),"expected identify: %s",raw)
+    writeWS(ctx,c,map[string]any{"op":0,"s":1,"t":"READY","d":map[string]string{"session_id":"session"}})
+   } else {
+    expect(auth["op"]==float64(6),"expected resume: %s",raw)
+    writeWS(ctx,c,map[string]any{"op":0,"s":1,"t":"RESUMED"})
+   }
    gateway<-c
    for {_,raw,err:=c.Read(ctx);if err!=nil{return};var p map[string]any;check(json.Unmarshal(raw,&p));if p["op"]==float64(1){writeWS(ctx,c,map[string]any{"op":11,"d":nil})}}
   case strings.HasPrefix(r.URL.Path,"/interactions/"):
@@ -271,7 +290,20 @@ func run(ctx context.Context,mode string){
  host.Config.Handler=core.Handler()
  host.Start()
  var connection *websocket.Conn
- if mode=="websocket" {select {case connection=<-gateway:case <-ctx.Done():panic(ctx.Err())}}
+ if mode=="websocket" {
+  nextGateway:=func() *websocket.Conn {select {case c:=<-gateway:return c;case <-ctx.Done():panic(ctx.Err())}}
+  connection=nextGateway()
+  writeWS(ctx,connection,map[string]any{"op":9,"d":false})
+  connection=nextGateway()
+  expect(lookups.Load()==1,"unexpected gateway lookup during reconnect")
+  writeWS(ctx,connection,map[string]any{"op":7})
+  connection=nextGateway()
+  expect(lookups.Load()==2,"missing rate-limited gateway lookup")
+  retired.Store(true)
+  check(connection.CloseNow())
+  connection=nextGateway()
+  expect(lookups.Load()==3,"expected a new endpoint after the old one failed")
+ }
  // HTTP 测试通过真实 Core 代理进入 SDK 托管路由。
  webhookURL:="http://"+address+"/plugins/alonabot-adapter-qq/webhook/test"
  sequence:=1
