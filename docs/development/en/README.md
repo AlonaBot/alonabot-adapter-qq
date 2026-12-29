@@ -1,6 +1,6 @@
 # Develop the QQ adapter
 
-[简体中文](../zh-CN/development.md)
+[简体中文](../zh-CN/README.md)
 
 ## Verify changes
 
@@ -91,4 +91,4 @@ for target in linux/amd64 linux/arm64 windows/amd64 darwin/amd64 darwin/arm64
 end
 ```
 
-Cross-compilation proves builds only; live QQ behavior requires later testing. Inspect resources, relative links, changed scripts and `git diff --check` as applicable. Follow the [coding standards](standards.md), [contribution workflow](../../../CONTRIBUTING.md) and [component developer documentation](https://alonabot.github.io/).
+Cross-compilation proves builds only; live QQ behavior requires later testing. Inspect resources, relative links, changed scripts and `git diff --check` as applicable. Follow the [coding standards](../../standards/en/README.md), [contribution workflow](../../../CONTRIBUTING.md) and [component developer documentation](https://alonabot.github.io/).

@@ -38,7 +38,7 @@ Installation requires a published release. You can also install by repository so
 alonabot plugin install --source AlonaBot/alonabot-adapter-qq
 ```
 
-To build from source, see the [development guide](docs/agent/en/development.md).
+To build from source, see the [development guide](docs/development/en/README.md).
 
 ## Configuration
 
@@ -66,10 +66,10 @@ Automated verification uses local QQ simulators and real Core/SDK. Live account 
 
 ## Development
 
-`qq.New()` supplies the adapter with its embedded project resources. To run it on its own, put `bot.json` in the working directory and use `go run ./cmd/alonabot-adapter-qq` from the repository root. The [standalone guide](docs/agent/en/development.md#run-standalone) shows the account settings and how to send a message.
+`qq.New()` supplies the adapter with its embedded project resources. To run it on its own, put `bot.json` in the working directory and use `go run ./cmd/alonabot-adapter-qq` from the repository root. The [standalone guide](docs/development/en/README.md#run-standalone) shows the account settings and how to send a message.
 
-- [Development and verification](docs/agent/en/development.md) · [Contributing](CONTRIBUTING.md)
-- [Coding standards](docs/agent/en/standards.md) · [Packaging and releases](docs/agent/en/releasing.md)
+- [Development and verification](docs/development/en/README.md) · [Contributing](CONTRIBUTING.md)
+- [Coding standards](docs/standards/en/README.md) · [Packaging and releases](docs/development/en/releasing.md)
 - [AlonaBot documentation](https://alonabot.github.io/) · [Core repository](https://github.com/AlonaBot/AlonaBot)
 
 [All documentation](docs/README.md)
