@@ -1,6 +1,6 @@
 # 开发 QQ 适配器
 
-[English](../en/development.md)
+[English](../en/README.md)
 
 ## 验证改动
 
@@ -91,4 +91,4 @@ for target in linux/amd64 linux/arm64 windows/amd64 darwin/amd64 darwin/arm64
 end
 ```
 
-交叉编译只验证构建；平台行为留待真实账号联调。资源检查、相对链接、修改脚本及 `git diff --check` 随改动核对。遵循[编码规范](standards.md)、[贡献流程](../../../CONTRIBUTING.zh-CN.md)与[组件开发文档](https://alonabot.github.io/)。
+交叉编译只验证构建；平台行为留待真实账号联调。资源检查、相对链接、修改脚本及 `git diff --check` 随改动核对。遵循[编码规范](../../standards/zh-CN/README.md)、[贡献流程](../../../CONTRIBUTING.zh-CN.md)与[组件开发文档](https://alonabot.github.io/)。

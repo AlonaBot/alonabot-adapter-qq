@@ -40,5 +40,5 @@ description: 修改或排查 QQ 机器人 API v2 的 access_token、Webhook 验�
 ## 修改接口的步骤
 
 1. 对照[变更记录](https://bot.q.qq.com/wiki/develop/api-v2/changelog.html#变更记录)核实目标场景、权限、事件名和字段。改订阅时同时核对 Webhook 管理端选项和 WebSocket intents。
-2. 同步[本地 QQ 模拟端](../../../integration/adapter_test.go)相应的主机拦截、网关帧、签名回调或请求断言。流程见[开发技能](../alonabot-develop/SKILL.md)、[测试技能](../alonabot-test/SKILL.md)，命令见[开发指南](../../../docs/agent/zh-CN/development.md)。
+2. 同步[本地 QQ 模拟端](../../../integration/adapter_test.go)相应的主机拦截、网关帧、签名回调或请求断言。流程见[开发技能](../alonabot-develop/SKILL.md)、[测试技能](../alonabot-test/SKILL.md)，命令见[开发指南](../../../docs/development/zh-CN/README.md)。
 3. 账号能否连接 WebSocket、子频道在线要求、主动消息开关与审核、频道 Markdown 权限、私信按钮回流和图片实际转存，须经授权用真实 QQ 账号确认。
