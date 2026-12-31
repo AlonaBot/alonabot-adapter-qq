@@ -13,9 +13,12 @@ import (
 // TestGroupMessageMarkers 使用 QQ 群消息的实际格式，核对表情、图文顺序和引用原文。
 func TestGroupMessageMarkers(t *testing.T) {
 	const (
-		face  = `<faceType=1,faceId=\"13\",ext=\"eyJ0ZXh0Ijoi5ZGy54mZIn0=\">`
+		// face 表情标记样例。
+		face = `<faceType=1,faceId=\"13\",ext=\"eyJ0ZXh0Ijoi5ZGy54mZIn0=\">`
+		// image 图片标记模板。
 		image = `<attachmentType=\"image/png\",attachmentIndex=%d,description=\"eyJ0ZXh0IjoiW+WbvueJh10ifQ==\">`
-		file  = `{"content_type":"image/png","url":"https://example.test/%d.png","size":1}`
+		// file 图片附件模板。
+		file = `{"content_type":"image/png","url":"https://example.test/%d.png","size":1}`
 	)
 	body := fmt.Sprintf(`{"id":"m1","timestamp":"2026-12-23T10:20:27+08:00","group_openid":"g","author":{"member_openid":"u"},
 		"content":"前`+face+image+`后`+image+`<faceType=x>","attachments":[`+file+`,`+file+`],

@@ -21,15 +21,14 @@ import (
 )
 
 const (
-	// QQ file_data 直接上传上限为 5 MiB，较大的 Core 媒体使用临时 URL。
+	// directMediaMaxBytes 媒体直接上传大小上限。
 	directMediaMaxBytes = 5 << 20
-	expiredMessageID    = 40034005
-	expiredReplyID      = 40034036
-	expiredEventID      = 40034026
-	replyLimitExceeded  = 40034128
-	messageTypeText     = 0
+	// messageTypeText 纯文本消息。
+	messageTypeText = 0
+	// messageTypeMarkdown Markdown 消息。
 	messageTypeMarkdown = 2
-	messageTypeMedia    = 7
+	// messageTypeMedia 富媒体消息。
+	messageTypeMedia = 7
 )
 
 // preparedMedia 只保存实例解析出的媒体资源，不属于纯发送计划。
@@ -235,7 +234,7 @@ func (s *Sender) Send(ctx context.Context, scene, id string, parts []Part, reply
 				attempted = true
 				path := messagePath(scene, id)
 				sendErr = s.Client.Call(ctx, http.MethodPost, path, body, &sent)
-				if chat && passive && replyExhausted(sendErr) {
+				if chat && passive && client.ReplyExhausted(sendErr) {
 					// 只切换消息提交方式，保留已上传的 file_info 和整条链的发送顺序。
 					reply.At = time.Time{}
 					if err := s.SaveReply(reply); err != nil {
@@ -285,22 +284,8 @@ func (s *Sender) Send(ctx context.Context, scene, id string, parts []Part, reply
 	return result, safe
 }
 
-// replyExhausted 只接受明确的被动回复拒绝，5xx 即使带业务码也保留结果未知。
-func replyExhausted(err error) bool {
-	var rejection *client.APIError
-	if !errors.As(err, &rejection) || rejection.Status >= http.StatusInternalServerError {
-		return false
-	}
-	switch rejection.Code {
-	case expiredMessageID, expiredReplyID, expiredEventID, replyLimitExceeded:
-		return true
-	}
-	return false
-}
-
 // sendError 根据 QQ 响应、取消状态和消息请求是否发起分类错误，保留脱敏后的平台原文。
 func sendError(c *client.Client, err error, attempted bool) (*errcode.Error, message.PartStatus) {
-	var rejected *client.APIError
 	code, status := errcode.Unavailable, message.PartUnknown
 	if upstream := errcode.Of(err); upstream != 0 {
 		code = upstream
@@ -308,18 +293,15 @@ func sendError(c *client.Client, err error, attempted bool) (*errcode.Error, mes
 	if !attempted {
 		status = message.PartRejected
 	}
-	if errors.As(err, &rejected) {
-		// QQ 5xx 无法证明业务未执行，保留 UNKNOWN，4xx 或明确业务拒绝记 REJECTED。
-		if rejected.Status < http.StatusInternalServerError {
-			status = message.PartRejected
-			code = errcode.FailedPrecondition
-		}
+	if rejected, ok := client.Rejection(err); ok {
+		status = message.PartRejected
+		code = errcode.FailedPrecondition
 		switch rejected.Status {
-		case 401:
+		case http.StatusUnauthorized:
 			code = errcode.Unauthenticated
-		case 403:
+		case http.StatusForbidden:
 			code = errcode.PermissionDenied
-		case 429:
+		case http.StatusTooManyRequests:
 			code = errcode.ResourceExhausted
 		}
 	}

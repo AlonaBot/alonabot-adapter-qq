@@ -16,16 +16,26 @@ import (
 )
 
 const (
-	opDispatch       = 0
-	opHeartbeat      = 1
-	opIdentify       = 2
-	opResume         = 6
-	opReconnect      = 7
+	// opDispatch 事件分发。
+	opDispatch = 0
+	// opHeartbeat 心跳请求。
+	opHeartbeat = 1
+	// opIdentify 首次鉴权。
+	opIdentify = 2
+	// opResume 会话恢复。
+	opResume = 6
+	// opReconnect 重连请求。
+	opReconnect = 7
+	// opInvalidSession 会话失效。
 	opInvalidSession = 9
-	opHello          = 10
-	opHeartbeatACK   = 11
-	opCallbackACK    = 12
-	opValidation     = 13
+	// opHello 网关握手。
+	opHello = 10
+	// opHeartbeatACK 心跳确认。
+	opHeartbeatACK = 11
+	// opCallbackACK 回调确认。
+	opCallbackACK = 12
+	// opValidation 回调地址验证。
+	opValidation = 13
 )
 
 type cursor struct {
@@ -42,7 +52,7 @@ func (i *instance) dispatch(ctx context.Context, p protocol.Payload, raw []byte)
 	if err := i.ctx.Err(); err != nil {
 		return err
 	}
-	if p.Sequence != nil && i.config.Mode == "websocket" && i.cursor.Sequence != nil && *p.Sequence <= *i.cursor.Sequence {
+	if p.Sequence != nil && i.config.Mode == ModeWebSocket && i.cursor.Sequence != nil && *p.Sequence <= *i.cursor.Sequence {
 		return nil
 	}
 	event, reply, err := inbound.Convert(p, raw, i.id, i.account.ID, i.config.AppID, i.key, i.lookupMessage)
@@ -79,7 +89,7 @@ func (i *instance) dispatch(ctx context.Context, p protocol.Payload, raw []byte)
 	if event != nil {
 		key = event.SourceEventID
 	}
-	if _, err := os.Stat(i.statePath("event", key)); err == nil {
+	if _, err := os.Stat(i.statePath(eventState, key)); err == nil {
 		return i.saveSequence(ctx, p.Sequence)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
@@ -122,7 +132,7 @@ func (i *instance) dispatch(ctx context.Context, p protocol.Payload, raw []byte)
 		return err
 	}
 	i.cursor = next
-	return i.writeState("event", key, struct{}{})
+	return i.writeState(eventState, key, struct{}{})
 }
 
 func (i *instance) saveSequence(ctx context.Context, sequence *int64) error {

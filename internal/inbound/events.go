@@ -17,26 +17,37 @@ import (
 )
 
 const (
+	// interactionGuild 频道交互场景。
+	interactionGuild = "guild"
+	// voiceMIME QQ 语音附件类型。
+	voiceMIME = "voice"
+	// messageIndexKey 消息索引字段。
+	messageIndexKey = "msg_idx"
+	// referenceIndexKey 引用消息索引字段。
+	referenceIndexKey = "ref_msg_idx"
+
+	// interactionButton 按钮交互。
 	interactionButton = 11
-	interactionMenu   = 12
+	// interactionMenu 菜单交互。
+	interactionMenu = 12
 )
 
 // Convert 将 QQ 消息和按钮转为 Core 事件；快捷菜单仅返回应答上下文，其他事件忽略。
 func Convert(p protocol.Payload, raw []byte, instanceID, accountID, appID string, key ed25519.PrivateKey, lookup func(session, index string) (string, error)) (*message.Event, *protocol.ReplyContext, error) {
 	// 1. 识别 QQ 事件类型和目标会话，非消息及按钮事件无需交付。
 	event := &message.Event{Source: message.SourceAdapter, AdapterID: protocol.AdapterID, AdapterInstanceID: instanceID, AccountID: accountID, SourceEventID: p.ID, PlatformPayload: raw}
-	if p.Event == "INTERACTION_CREATE" {
+	if p.Event == protocol.EventInteraction {
 		return convertInteraction(p, event, appID)
 	}
 	var scene string
 	switch p.Event {
-	case "GROUP_AT_MESSAGE_CREATE", "GROUP_MESSAGE_CREATE":
+	case protocol.EventGroupAtMessage, protocol.EventGroupMessage:
 		scene = protocol.SceneGroup
-	case "C2C_MESSAGE_CREATE":
+	case protocol.EventC2CMessage:
 		scene = protocol.SceneC2C
-	case "AT_MESSAGE_CREATE", "MESSAGE_CREATE":
+	case protocol.EventAtMessage, protocol.EventMessage:
 		scene = protocol.SceneChannel
-	case "DIRECT_MESSAGE_CREATE":
+	case protocol.EventDirectMessage:
 		scene = protocol.SceneDM
 	default:
 		return nil, nil, nil
@@ -71,7 +82,7 @@ func Convert(p protocol.Payload, raw []byte, instanceID, accountID, appID string
 	event.OccurredAt = incoming.Timestamp
 	event.Actor = &message.Actor{ExternalUserID: user, AdapterInstanceID: instanceID, DisplayName: incoming.Author.Username}
 	text := incoming.Content
-	toMe := scene == protocol.SceneC2C || scene == protocol.SceneDM || p.Event == "GROUP_AT_MESSAGE_CREATE" || p.Event == "AT_MESSAGE_CREATE"
+	toMe := scene == protocol.SceneC2C || scene == protocol.SceneDM || p.Event == protocol.EventGroupAtMessage || p.Event == protocol.EventAtMessage
 	selfID := accountID
 	for _, mention := range incoming.Mentions {
 		if scene == protocol.SceneGroup && mention.IsYou {
@@ -108,9 +119,9 @@ func Convert(p protocol.Payload, raw []byte, instanceID, accountID, appID string
 		for _, extension := range incoming.Scene.Extensions {
 			name, value, _ := strings.Cut(extension, "=")
 			switch name {
-			case "msg_idx":
+			case messageIndexKey:
 				reply.MessageIndex = value
-			case "ref_msg_idx":
+			case referenceIndexKey:
 				if quote, err = quoted(key, event.Session, value, incoming.Elements, lookup); err != nil {
 					return nil, nil, err
 				}
@@ -155,7 +166,7 @@ func convertInteraction(p protocol.Payload, event *message.Event, appID string) 
 	if scene == "" {
 		switch click.ChatType {
 		case 0:
-			scene = "guild"
+			scene = interactionGuild
 		case 1:
 			scene = protocol.SceneGroup
 		case 2:
@@ -169,7 +180,7 @@ func convertInteraction(p protocol.Payload, event *message.Event, appID string) 
 		if strings.HasPrefix(id, protocol.DMPrefix) {
 			return nil, nil, errors.New("QQ C2C target uses the reserved channel DM prefix")
 		}
-	case "guild":
+	case interactionGuild:
 		scene = protocol.SceneChannel
 		id, user = click.ChannelID, click.Body.Resolved.UserID
 	default:
@@ -185,7 +196,7 @@ func convertInteraction(p protocol.Payload, event *message.Event, appID string) 
 	event.Payload = &message.ButtonClickedPayload{Value: click.Body.Resolved.ButtonData, CallbackID: click.ID, OriginPlatformMessageID: click.Body.Resolved.MessageID}
 
 	reply.Session = event.Session
-	if click.Scene == "guild" {
+	if click.Scene == interactionGuild {
 		reply.BindingID = click.Body.Resolved.MessageID
 	}
 	return event, reply, nil
@@ -211,7 +222,7 @@ func quoted(key ed25519.PrivateKey, session, index string, elements []protocol.M
 		}
 		break
 	}
-	if strings.HasPrefix(index, "TMP_") {
+	if strings.HasPrefix(index, protocol.TemporaryIndexPrefix) {
 		return quote, nil
 	}
 	id, err := lookup(session, index)
@@ -279,7 +290,7 @@ func attachment(key ed25519.PrivateKey, file protocol.Attachment) (message.Segme
 		return message.Image(source), nil
 	case strings.HasPrefix(file.MIME, "video/"):
 		return message.Video(source), nil
-	case file.MIME == "voice" || strings.HasPrefix(file.MIME, "audio/"):
+	case file.MIME == voiceMIME || strings.HasPrefix(file.MIME, "audio/"):
 		return message.Voice(source), nil
 	default:
 		return message.File(source, file.Filename), nil
@@ -316,7 +327,7 @@ func parseMentions(text string) message.Chain {
 // incomingSource 为附件签发可由 Core 交回并验证的读取句柄；QQ 可能省略地址协议，其余不合规的地址标记为不可读。
 func incomingSource(key ed25519.PrivateKey, file protocol.Attachment) (message.MediaSource, error) {
 	mime := file.MIME
-	if mime == "voice" {
+	if mime == voiceMIME {
 		mime = "audio/silk"
 	}
 	if !strings.Contains(file.URL, "://") {

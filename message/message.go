@@ -7,6 +7,7 @@ import (
 	sdkmessage "github.com/AlonaBot/AlonaBot/sdk/message"
 )
 
+// qq QQ 消息命名空间。
 const qq = adapter.Namespace("qq")
 
 // MarkdownPayload 保存一段 QQ 原生 Markdown。

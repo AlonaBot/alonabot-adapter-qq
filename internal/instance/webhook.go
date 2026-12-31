@@ -16,6 +16,7 @@ import (
 	"github.com/AlonaBot/alonabot-adapter-qq/internal/protocol"
 )
 
+// webhookPath 回调路径前缀。
 const webhookPath = "/webhook/"
 
 // webhook 验证 QQ 签名并处理地址验证、事件与心跳回调。
@@ -23,7 +24,7 @@ func (a *Adapter) webhook(w http.ResponseWriter, r *http.Request) {
 	a.mu.RLock()
 	i := a.instances[strings.TrimPrefix(r.URL.Path, webhookPath)]
 	a.mu.RUnlock()
-	if i == nil || i.config.Mode != "webhook" {
+	if i == nil || i.config.Mode != ModeWebhook {
 		http.Error(w, "QQ webhook instance is unavailable", http.StatusNotFound)
 		return
 	}

@@ -75,6 +75,7 @@ func TestQQAdapter(t *testing.T) {
 	}
 }
 
+// integrationPlugin 集成测试插件源码。
 const integrationPlugin = `// Package probe 登记集成验收使用的消息与按钮处理函数。
 package probe
 import (
@@ -146,6 +147,7 @@ func New() *sdk.Plugin {
 }
 `
 
+// integrationProgram 集成测试入口源码。
 const integrationProgram = `package main
 import (
  "bytes"

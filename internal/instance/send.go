@@ -13,7 +13,9 @@ import (
 )
 
 const (
-	chatReplyWindow    = time.Hour
+	// chatReplyWindow 群聊和单聊被动回复有效期。
+	chatReplyWindow = time.Hour
+	// channelReplyWindow 频道消息和私信被动回复有效期。
 	channelReplyWindow = 5 * time.Minute
 )
 
