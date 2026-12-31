@@ -10,12 +10,20 @@ import (
 )
 
 const (
+	// eventState 事件去重记录。
+	eventState = "event"
+	// indexSeparator 索引键分隔符。
 	indexSeparator = "\x00"
-	indexState     = "index"
-	replyState     = "reply"
-	messageState   = "message"
-	keyboardState  = "keyboard"
-	sidState       = "sid-"
+	// indexState 消息索引状态。
+	indexState = "index"
+	// replyState 被动回复状态。
+	replyState = "reply"
+	// messageState 已发送消息状态。
+	messageState = "message"
+	// keyboardState 按钮绑定状态。
+	keyboardState = "keyboard"
+	// sidState 会话状态键前缀。
+	sidState = "sid-"
 )
 
 var previousSessionUnescape = strings.NewReplacer("%25", "%", "%23", "#")
@@ -64,7 +72,7 @@ func (i *instance) lookupMessage(session, index string) (string, error) {
 
 // indexMessage 在调用方持有 sendMu 时保存当前会话的消息索引。
 func (i *instance) indexMessage(session, index, id string) error {
-	if index == "" || strings.HasPrefix(index, "TMP_") {
+	if index == "" || strings.HasPrefix(index, protocol.TemporaryIndexPrefix) {
 		return nil
 	}
 	return i.writeState(indexState, session+indexSeparator+index, id)

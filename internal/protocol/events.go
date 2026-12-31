@@ -12,8 +12,31 @@ import (
 // AdapterID 标识 QQ 官方机器人平台。
 const AdapterID = "qq"
 
-// MediaChunkBytes 限定 SDK 单次媒体读取最多 1 MiB。
+// MediaChunkBytes SDK 单次媒体读取上限。
 const MediaChunkBytes = 1 << 20
+
+const (
+	// EventReady 网关鉴权成功。
+	EventReady = "READY"
+	// EventResumed 网关会话恢复成功。
+	EventResumed = "RESUMED"
+	// EventInteraction 交互事件。
+	EventInteraction = "INTERACTION_CREATE"
+	// EventGroupAtMessage 群聊 @ 消息。
+	EventGroupAtMessage = "GROUP_AT_MESSAGE_CREATE"
+	// EventGroupMessage 群聊消息。
+	EventGroupMessage = "GROUP_MESSAGE_CREATE"
+	// EventC2CMessage 单聊消息。
+	EventC2CMessage = "C2C_MESSAGE_CREATE"
+	// EventAtMessage 频道 @ 消息。
+	EventAtMessage = "AT_MESSAGE_CREATE"
+	// EventMessage 频道消息。
+	EventMessage = "MESSAGE_CREATE"
+	// EventDirectMessage 频道私信。
+	EventDirectMessage = "DIRECT_MESSAGE_CREATE"
+	// TemporaryIndexPrefix 临时消息索引前缀。
+	TemporaryIndexPrefix = "TMP_"
+)
 
 // Payload 保留 QQ 事件信封和原始正文。
 type Payload struct {
@@ -26,6 +49,7 @@ type Payload struct {
 
 // User 记录 QQ 消息中的用户身份。
 type User struct {
+	IsYou        bool   `json:"is_you"`
 	ID           string `json:"id"`
 	Username     string `json:"username"`
 	MemberOpenID string `json:"member_openid"`

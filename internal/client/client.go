@@ -16,9 +16,14 @@ import (
 )
 
 const (
-	apiURL     = "https://api.bot.qq.com"
+	// mediaRedirectLimit 媒体请求重定向次数上限。
+	mediaRedirectLimit = 10
+	// apiURL 正式环境地址。
+	apiURL = "https://api.bot.qq.com"
+	// sandboxURL 沙箱环境地址。
 	sandboxURL = "https://sandbox.api.sgroup.qq.com"
-	tokenURL   = apiURL + "/app/getAppAccessToken"
+	// tokenURL 访问令牌申请地址。
+	tokenURL = apiURL + "/app/getAppAccessToken"
 )
 
 // Client 独占一个账号的令牌；刷新锁避免并发请求分别刷新同一凭证。
@@ -38,17 +43,6 @@ func New(appID, secret string, sandbox bool) *Client {
 		baseURL = sandboxURL
 	}
 	return &Client{HTTP: &http.Client{Transport: http.DefaultTransport}, appID: appID, secret: secret, BaseURL: baseURL}
-}
-
-// APIError 保留 QQ 原始错误体与 trace，发送层据此区分明确拒绝与结果未知。
-type APIError struct {
-	Status      int
-	Code        int
-	Body, Trace string
-}
-
-func (e *APIError) Error() string {
-	return fmt.Sprintf("QQ API HTTP %d code %d trace %s: %s", e.Status, e.Code, e.Trace, e.Body)
 }
 
 // Safe 过滤错误中的账号凭据。
@@ -110,7 +104,7 @@ func (c *Client) upload(ctx context.Context, method, path, contentType string, b
 		return err
 	}
 	err = c.Request(ctx, method, c.BaseURL+path, token, contentType, body, out)
-	if rejected, ok := errors.AsType[*APIError](err); ok && rejected.Status == http.StatusUnauthorized {
+	if rejected, ok := Rejection(err); ok && rejected.Status == http.StatusUnauthorized {
 		// 令牌可能早于有效期失效，丢弃后由下次请求重新获取。
 		c.mu.Lock()
 		if c.token == token {
@@ -148,7 +142,7 @@ func (c *Client) Request(ctx context.Context, method, address, token, contentTyp
 	}
 	if len(encoded) > 0 {
 		if err := json.Unmarshal(encoded, &envelope); err != nil {
-			if response.StatusCode >= 200 && response.StatusCode < 300 {
+			if response.StatusCode >= http.StatusOK && response.StatusCode < http.StatusMultipleChoices {
 				return fmt.Errorf("decode QQ response: %w", err)
 			}
 		}
@@ -156,7 +150,7 @@ func (c *Client) Request(ctx context.Context, method, address, token, contentTyp
 	if envelope.ErrorCode != 0 {
 		envelope.Code = envelope.ErrorCode
 	}
-	if response.StatusCode < 200 || response.StatusCode >= 300 || envelope.Code != 0 {
+	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices || envelope.Code != 0 {
 		trace := response.Header.Get("X-Tps-Trace-Id")
 		if trace == "" {
 			trace = envelope.Trace
@@ -190,7 +184,7 @@ func (c *Client) Fetch(ctx context.Context, address, byteRange string) (*http.Re
 			return errors.New("media redirect must use HTTPS without user credentials")
 		}
 		// 保留标准 HTTP 客户端的重定向环限制。
-		if len(via) >= 10 {
+		if len(via) >= mediaRedirectLimit {
 			return errors.New("too many media redirects")
 		}
 		return nil

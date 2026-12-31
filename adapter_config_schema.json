@@ -1,7 +1,7 @@
 {
  "app_id": {"type":"string", "description":"QQ bot AppID", "required":true},
  "app_secret": {"type":"string", "description":"QQ bot AppSecret", "secret":true, "required":true},
- "mode": {"type":"string", "description":"Event transport: webhook or websocket", "options":["webhook","websocket"], "default":"webhook"},
+ "mode": {"type":"string", "description":"Match the event delivery mode in the QQ developer console. Switching here alone does not change QQ delivery.", "options":["webhook","websocket"], "default":"webhook"},
  "sandbox": {"type":"bool", "description":"Use QQ sandbox API", "default":false},
- "guild_messages": {"type":"string", "description":"Channel message subscription: mentions or all (requires QQ permission)", "options":["mentions","all"], "default":"mentions"}
+ "guild_messages": {"type":"string", "description":"WebSocket channel messages only. Use mentions unless QQ has granted all channel messages (4014). This does not control group messages.", "options":["mentions","all"], "default":"mentions"}
 }

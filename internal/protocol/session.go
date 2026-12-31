@@ -8,11 +8,16 @@ import (
 )
 
 const (
-	SceneGroup   = "group"
-	SceneC2C     = "c2c"
+	// SceneGroup 群聊。
+	SceneGroup = "group"
+	// SceneC2C 单聊。
+	SceneC2C = "c2c"
+	// SceneChannel 频道。
 	SceneChannel = "channel"
-	SceneDM      = "dm"
-	DMPrefix     = SceneDM + ":"
+	// SceneDM 频道私信。
+	SceneDM = "dm"
+	// DMPrefix 频道私信地址前缀。
+	DMPrefix = SceneDM + ":"
 )
 
 // TargetSession 把 QQ 场景和平台 ID 转为当前实例的 SID，频道私信在会话 ID 中保留 dm: 前缀。

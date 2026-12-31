@@ -10,14 +10,20 @@ import (
 )
 
 const (
-	keyboardMaxRows    = 5
+	// keyboardMaxRows 键盘最大行数。
+	keyboardMaxRows = 5
+	// keyboardMaxColumns 每行最大按钮数。
 	keyboardMaxColumns = 5
-	// KeyboardMaxLabelCharacters 同时限制注册能力和发送按钮文案。
+	// KeyboardMaxLabelCharacters 按钮文案字符上限。
 	KeyboardMaxLabelCharacters = 10
-	buttonActionURL            = 0
-	buttonActionCallback       = 1
-	buttonStylePrimary         = 1
-	buttonPermissionEveryone   = 2
+	// buttonActionURL 链接跳转动作。
+	buttonActionURL = 0
+	// buttonActionCallback 按钮回调动作。
+	buttonActionCallback = 1
+	// buttonStylePrimary 主按钮样式。
+	buttonStylePrimary = 1
+	// buttonPermissionEveryone 全员可用权限。
+	buttonPermissionEveryone = 2
 )
 
 // Keyboard 保存通过校验的 QQ 键盘负载，序列化时保留所有协议字段。

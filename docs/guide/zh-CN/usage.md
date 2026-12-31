@@ -37,6 +37,8 @@ QQ Adapter 与 Core 均需支持组件协议 3.0，不能与旧协议组件混�
 
 ## Webhook
 
+在 QQ 后台分别保存接入方式和接收事件配置。选择部分接收时，勾选群消息事件 AT 事件（`GROUP_AT_MESSAGE_CREATE`）和群消息事件创建（`GROUP_MESSAGE_CREATE`）。回调地址验证通过后，在群里 @机器人发送 `/sid` 验证实际投递。
+
 将公网 HTTPS 反向代理转发到 Core，回调地址填写：
 
 ```text
@@ -48,6 +50,8 @@ https://YOUR_DOMAIN/plugins/alonabot-adapter-qq/webhook/main
 公网 HTTPS、域名和证书由部署环境提供。先启动 Core 实例，再保存 QQ 回调配置，以便完成地址验证。
 
 ## WebSocket
+
+先在 QQ 机器人管理后台的「开发设置 → 事件与回调配置」将推送方式切换到 WebSocket，再修改实例。若平台仍通过 Webhook 投递，网关可能鉴权成功却收不到群消息。用群内实际消息验证切换结果。遇到 `4014 disallowed intents` 时，检查频道权限。仅需要群消息时将 `guild_messages` 设为 `mentions`。
 
 将 `mode` 改为 `websocket`。适配器获取网关、鉴权并按 QQ 提供的周期发送心跳，保存 Session 与已处理序号，断线后按协议恢复，期间账号显示「重连中」和原因。此模式无需入站回调地址。账号是否仍允许使用 WebSocket，需由真实账号联调确认；SDK 的旧下线说明与现行平台文档存在时间差异。
 

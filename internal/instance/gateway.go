@@ -17,14 +17,18 @@ import (
 )
 
 const (
-	// 重连间隔避免断网时的忙循环。
-	reconnectInterval   = time.Second
-	gatewayRateLimited  = 40023001
-	groupAndC2CIntent   = 1 << 25
-	interactionIntent   = 1 << 26
+	// reconnectInterval 网关重连间隔。
+	reconnectInterval = time.Second
+	// groupAndC2CIntent 群聊和单聊事件订阅位。
+	groupAndC2CIntent = 1 << 25
+	// interactionIntent 交互事件订阅位。
+	interactionIntent = 1 << 26
+	// directMessageIntent 频道私信订阅位。
 	directMessageIntent = 1 << 12
-	guildMentionIntent  = 1 << 30
-	guildMessageIntent  = 1 << 9
+	// guildMentionIntent 频道提及消息订阅位。
+	guildMentionIntent = 1 << 30
+	// guildMessageIntent 全部频道消息订阅位。
+	guildMessageIntent = 1 << 9
 )
 
 var errGatewayReconnect = errors.New("QQ gateway requested reconnect")
@@ -48,8 +52,7 @@ func (i *instance) connect(ctx context.Context, url string, refresh bool) (*gate
 			URL string `json:"url"`
 		}
 		if err := i.client.Call(ctx, http.MethodGet, "/gateway", nil, &address); err != nil {
-			rejected, ok := errors.AsType[*client.APIError](err)
-			if url == "" || !ok || rejected.Status != http.StatusBadRequest || rejected.Code != gatewayRateLimited {
+			if url == "" || !client.GatewayRateLimited(err) {
 				return nil, err
 			}
 			slog.Warn(fmt.Sprintf("QQ %s gateway lookup was rate limited; reconnecting to the previous endpoint: %v", i.id, i.client.Safe(err)), "instance_id", i.id)
@@ -106,7 +109,7 @@ func (i *instance) connect(ctx context.Context, url string, refresh bool) (*gate
 		g.hasSequence.Store(true)
 	} else {
 		intents := groupAndC2CIntent | interactionIntent | directMessageIntent
-		if i.config.GuildMessages == "all" {
+		if i.config.GuildMessages == GuildMessagesAll {
 			intents |= guildMessageIntent
 		} else {
 			intents |= guildMentionIntent
@@ -149,11 +152,15 @@ func (i *instance) runGateway(g *gateway) {
 			return
 		}
 		status := websocket.CloseStatus(err)
-		if status == 4001 || status == 4002 || status == 4004 || (status >= 4010 && status <= 4014) || status == 4914 || status == 4915 {
-			i.fail(fmt.Errorf("QQ gateway rejected authentication or intents: %w", err))
+		switch protocol.ClassifyClose(int(status)) {
+		case protocol.StopGateway:
+			if status == protocol.CloseDisallowedIntents && i.config.GuildMessages == GuildMessagesAll {
+				i.fail(fmt.Errorf("QQ rejected the subscription, check channel permissions or set guild_messages to mentions: %w", err))
+			} else {
+				i.fail(fmt.Errorf("QQ gateway rejected authentication or intents: %w", err))
+			}
 			return
-		}
-		if status == 4006 || status == 4007 || (status >= 4900 && status <= 4913) {
+		case protocol.ResetSession:
 			i.receiveMu.Lock()
 			i.cursor = cursor{}
 			cursorErr := i.core.SaveCursor(i.ctx, []byte(`{}`))
@@ -185,9 +192,7 @@ func (i *instance) runGateway(g *gateway) {
 				break
 			}
 			refresh = true
-			// 401 表示缓存的令牌已失效，下次连接会重新获取；429 等待后重试。
-			var rejected *client.APIError
-			if errors.As(connectErr, &rejected) && rejected.Status >= 400 && rejected.Status < 500 && rejected.Status != http.StatusUnauthorized && rejected.Status != http.StatusTooManyRequests {
+			if client.GatewayRejected(connectErr) {
 				i.fail(connectErr)
 				return
 			}
@@ -255,10 +260,17 @@ func (i *instance) receiveGateway(g *gateway) error {
 					return err
 				}
 			}
+			// QQ 在 OP 9 后才发送 4014 等关闭码。最多等一个重连间隔，保留无关闭帧时的重连路径。
+			closeCtx, stop := context.WithTimeout(ctx, reconnectInterval)
+			_, _, closeErr := g.conn.Read(closeCtx)
+			stop()
+			if closeErr != nil && !errors.Is(closeErr, context.DeadlineExceeded) {
+				return fmt.Errorf("QQ gateway session is invalid: %w", closeErr)
+			}
 			return errors.New("QQ gateway session is invalid")
 		case opDispatch:
 			switch p.Event {
-			case "READY":
+			case protocol.EventReady:
 				var ready struct {
 					SessionID string `json:"session_id"`
 				}
@@ -273,7 +285,7 @@ func (i *instance) receiveGateway(g *gateway) error {
 					slog.Info(fmt.Sprintf("QQ %s gateway authenticated and connected (account_id=%v)", i.id, i.account.ID), "instance_id", i.id, "account_id", i.account.ID)
 					i.reportConnection(nil)
 				}
-			case "RESUMED":
+			case protocol.EventResumed:
 				i.receiveMu.Lock()
 				err = i.saveSequence(ctx, p.Sequence)
 				i.receiveMu.Unlock()

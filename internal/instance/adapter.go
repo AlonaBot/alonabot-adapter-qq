@@ -29,6 +29,18 @@ import (
 	qqmessage "github.com/AlonaBot/alonabot-adapter-qq/message"
 )
 
+const (
+	// ModeWebSocket 网关长连接模式。
+	ModeWebSocket = "websocket"
+	// ModeWebhook HTTP 回调模式。
+	ModeWebhook = "webhook"
+	// GuildMessagesMentions 仅订阅频道 @ 消息。
+	GuildMessagesMentions = "mentions"
+	// GuildMessagesAll 订阅全部频道消息。
+	GuildMessagesAll = "all"
+)
+
+// adapterID QQ 适配器标识。
 const adapterID = protocol.AdapterID
 
 // Adapter 管理由 SDK 启停的账号索引；配置只保留在所属实例。
@@ -105,17 +117,17 @@ func (a *Adapter) RegisterHTTP(routes web.Registrar) {
 // Start 校验凭证、验证账号并建立所选接收链路。
 func (a *Adapter) Start(ctx *adapter.Context) (*Instance, error) {
 	// 1. 解析账号配置并经 QQ API 验证身份；配置诊断省略凭据。
-	config := configuration{Mode: "webhook", GuildMessages: "mentions"}
+	config := configuration{Mode: ModeWebhook, GuildMessages: GuildMessagesMentions}
 	if err := json.Unmarshal(ctx.ConfigJSON, &config); err != nil {
 		return nil, errors.New("invalid QQ instance configuration JSON")
 	}
 	if config.AppID == "" || config.AppSecret == "" {
 		return nil, errors.New("app_id and app_secret are required")
 	}
-	if config.Mode != "websocket" && config.Mode != "webhook" {
+	if config.Mode != ModeWebSocket && config.Mode != ModeWebhook {
 		return nil, errors.New("mode must be webhook or websocket")
 	}
-	if config.GuildMessages != "mentions" && config.GuildMessages != "all" {
+	if config.GuildMessages != GuildMessagesMentions && config.GuildMessages != GuildMessagesAll {
 		return nil, errors.New("guild_messages must be mentions or all")
 	}
 	slog.Info(fmt.Sprintf("QQ %s instance is starting (mode=%v)", ctx.InstanceID, config.Mode), "instance_id", ctx.InstanceID, "mode", config.Mode, "guild_messages", config.GuildMessages)
@@ -135,19 +147,19 @@ func (a *Adapter) Start(ctx *adapter.Context) (*Instance, error) {
 	// 2. 创建独立实例生命周期，恢复游标并建立 WebSocket 连接。
 	lifetime, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	i := &instance{owner: a, id: ctx.InstanceID, config: config, client: c, core: ctx.Core, account: adapter.Account{ID: account.ID, DisplayName: account.Username}, ctx: lifetime, cancel: cancel, done: make(chan struct{}), key: signingKey(config.AppSecret)}
-	i.directory = filepath.Join(component.DataDir(ctx), "qq", fileKey(ctx.InstanceID), fileKey(config.AppID))
+	i.directory = filepath.Join(component.DataDir(ctx), adapterID, fileKey(ctx.InstanceID), fileKey(config.AppID))
 	if err := os.MkdirAll(i.directory, 0700); err != nil {
 		cancel()
 		return nil, fmt.Errorf("create QQ instance state: %w", err)
 	}
-	if len(ctx.Cursor) > 0 {
+	if config.Mode == ModeWebSocket && len(ctx.Cursor) > 0 {
 		if err := json.Unmarshal(ctx.Cursor, &i.cursor); err != nil {
 			cancel()
 			return nil, fmt.Errorf("decode QQ cursor: %w", err)
 		}
 	}
 	var connection *gateway
-	if config.Mode == "websocket" {
+	if config.Mode == ModeWebSocket {
 		var err error
 		connection, err = i.connect(ctx, "", false)
 		if err != nil {
@@ -180,7 +192,7 @@ func (a *Adapter) Start(ctx *adapter.Context) (*Instance, error) {
 // startError 过滤凭据并区分启动失败的原因。QQ 明确拒绝时返回权限错误，其余情况由 Core 等待平台恢复后重试。
 func startError(c *client.Client, err error) error {
 	code := errcode.Unavailable
-	if rejected, ok := errors.AsType[*client.APIError](err); ok && rejected.Status < http.StatusInternalServerError && rejected.Status != http.StatusTooManyRequests {
+	if rejected, ok := client.Rejection(err); ok && rejected.Status != http.StatusTooManyRequests {
 		code = errcode.PermissionDenied
 	}
 	return code.New(c.Safe(err).Error())

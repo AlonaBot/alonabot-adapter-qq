@@ -20,7 +20,7 @@ import (
 	"github.com/AlonaBot/alonabot-adapter-qq/internal/client"
 )
 
-// QQ 素材管理接口限制单图不超过 10 MiB。
+// markdownImageMaxBytes Markdown 单图上传大小上限。
 const markdownImageMaxBytes = 10 << 20
 
 // markdownImage 读取真实尺寸，将 Core 或内联图片上传为 QQ 素材，公网图片保留原地址。
@@ -101,7 +101,7 @@ func (s *Sender) markdownImage(ctx context.Context, source message.MediaSource) 
 	if err := errors.Join(readErr, response.Body.Close()); err != nil {
 		return "", dimensions, "", err
 	}
-	if response.StatusCode < 200 || response.StatusCode >= 300 {
+	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
 		return "", dimensions, "", &client.APIError{Status: response.StatusCode, Body: string(body), Trace: response.Header.Get("X-Cos-Request-Id")}
 	}
 	if strings.Trim(response.Header.Get("ETag"), "\"") != checksum {
@@ -124,7 +124,7 @@ func (s *Sender) markdownImage(ctx context.Context, source message.MediaSource) 
 // markdownImageConfig 读取标准图片尺寸；WebP 使用 QQ 官方允许的省略尺寸语法。
 func markdownImageConfig(reader io.Reader) (image.Config, string, error) {
 	buffered := bufio.NewReader(reader)
-	// DetectContentType 按 HTTP 嗅探规则最多检查 512 字节。
+	// sniffBytes HTTP 内容类型检测字节上限。
 	const sniffBytes = 512
 	header, err := buffered.Peek(sniffBytes)
 	if err != nil && !errors.Is(err, io.EOF) {

@@ -9,13 +9,14 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/adapter"
 	"github.com/AlonaBot/AlonaBot/sdk/component"
 	"github.com/AlonaBot/alonabot-adapter-qq/internal/instance"
+	"github.com/AlonaBot/alonabot-adapter-qq/internal/protocol"
 )
 
 //go:embed plugin.yaml adapter_config_schema.json assets
 var projectFiles embed.FS
 
 // AdapterID 标识 QQ 官方机器人平台。
-const AdapterID = "qq"
+const AdapterID = protocol.AdapterID
 
 // componentAdapter 保持 CLI 查找注入资源时使用的工程入口包。
 type componentAdapter struct{ *instance.Adapter }
