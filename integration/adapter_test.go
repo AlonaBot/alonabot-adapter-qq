@@ -80,21 +80,16 @@ const integrationPlugin = `// Package probe 登记集成验收使用的消息与
 package probe
 import (
  "bytes"
- "embed"
  "fmt"
  "image"
  "image/png"
  "github.com/AlonaBot/AlonaBot/sdk/media"
  "github.com/AlonaBot/AlonaBot/sdk"
  "github.com/AlonaBot/AlonaBot/sdk/button"
- "github.com/AlonaBot/AlonaBot/sdk/component"
  "github.com/AlonaBot/AlonaBot/sdk/message"
  qqmessage "github.com/AlonaBot/alonabot-adapter-qq/message"
  "github.com/AlonaBot/AlonaBot/sdk/send"
 )
-//go:embed plugin.yaml
-var projectFiles embed.FS
-
 // Failures 将 SDK Handler 的失败送回集成验收主循环。
 var Failures=make(chan error,8)
 // Receipts 通知主循环发送及平台素材清理已完成。
@@ -103,7 +98,7 @@ var Receipts=make(chan struct{},1)
 type Value struct { Text string ` + "`json:\"text\"`" + ` }
 // New 创建真实 SDK 插件，群聊回复提及发送者，并发送 Markdown 与带类型值的按钮。
 func New() *sdk.Plugin {
- p:=sdk.NewPlugin(component.FromFS(projectFiles))
+ p:=sdk.NewPlugin()
  action:=button.New[Value]("choose")
  reply:=send.Options{ReplyConfig:true}
  p.OnMessage().Handle(func(c *sdk.MessageContext) (handlerErr error) {

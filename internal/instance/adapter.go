@@ -45,7 +45,6 @@ const adapterID = protocol.AdapterID
 
 // Adapter 管理由 SDK 启停的账号索引；配置只保留在所属实例。
 type Adapter struct {
-	metadata  component.Metadata
 	mu        sync.RWMutex
 	instances map[string]*instance
 }
@@ -83,8 +82,8 @@ type instance struct {
 }
 
 // New 创建独立的 QQ Adapter。
-func New(metadata component.Metadata) *Adapter {
-	return &Adapter{metadata: metadata, instances: make(map[string]*instance)}
+func New() *Adapter {
+	return &Adapter{instances: make(map[string]*instance)}
 }
 
 // Registry 登记 QQ 的标准消息格式、媒体来源和附着格式。
@@ -92,7 +91,7 @@ func (a *Adapter) Registry() *adapter.Registry[*Instance] {
 	media := adapter.FormatPolicy{Sources: []message.MediaSourceName{
 		message.SourceHTTPSURL, message.SourceMediaRef, message.SourceIncoming, message.SourceInlineBase64,
 	}}
-	return adapter.NewRegistry[*Instance](adapterID, a.metadata).
+	return adapter.NewRegistry[*Instance](adapterID).
 		Messages(qqmessage.MarkdownDef.Directions(false, true)).
 		Support(message.StandardText.Key(), adapter.FormatPolicy{}).
 		Support(message.StandardMention.Key(), adapter.FormatPolicy{}).

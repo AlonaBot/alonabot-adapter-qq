@@ -68,7 +68,7 @@ alonabot plugin install --source AlonaBot/alonabot-adapter-qq
 
 [全部文档](docs/README.md)
 
-`qq.New()` 返回带有内嵌工程资源的适配器。独立运行时，将 `bot.json` 放在工作目录并在仓库根目录执行 `go run ./cmd/alonabot-adapter-qq`。[独立运行指南](docs/development/zh-CN/README.md#独立运行)提供账号配置和消息发送示例。
+使用配套 AlonaBot CLI 构建时自动包含工程资源。独立运行时，将 `bot.json` 放在工作目录并在仓库根目录执行 `go run ./cmd/alonabot-adapter-qq`。[独立运行指南](docs/development/zh-CN/README.md#独立运行)提供账号配置和消息发送示例。
 
 - [开发与验证](docs/development/zh-CN/README.md) · [贡献指南](CONTRIBUTING.zh-CN.md)
 - [编码规范](docs/standards/zh-CN/README.md) · [打包与发布](docs/development/zh-CN/releasing.md)

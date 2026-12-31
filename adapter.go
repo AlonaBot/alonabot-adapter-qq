@@ -4,16 +4,10 @@
 package qq
 
 import (
-	"embed"
-
 	"github.com/AlonaBot/AlonaBot/sdk/adapter"
-	"github.com/AlonaBot/AlonaBot/sdk/component"
 	"github.com/AlonaBot/alonabot-adapter-qq/internal/instance"
 	"github.com/AlonaBot/alonabot-adapter-qq/internal/protocol"
 )
-
-//go:embed plugin.yaml adapter_config_schema.json assets
-var projectFiles embed.FS
 
 // AdapterID 标识 QQ 官方机器人平台。
 const AdapterID = protocol.AdapterID
@@ -26,5 +20,5 @@ type Instance = instance.Instance
 
 // New 创建同时提供 WebSocket 与 Webhook 接入的适配器。
 func New() adapter.Adapter[*Instance] {
-	return &componentAdapter{instance.New(component.FromFS(projectFiles))}
+	return &componentAdapter{instance.New()}
 }
