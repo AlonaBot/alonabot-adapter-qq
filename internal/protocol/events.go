@@ -26,6 +26,7 @@ type Payload struct {
 
 // User 记录 QQ 消息中的用户身份。
 type User struct {
+	IsYou        bool   `json:"is_you"`
 	ID           string `json:"id"`
 	Username     string `json:"username"`
 	MemberOpenID string `json:"member_openid"`

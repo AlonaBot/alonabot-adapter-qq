@@ -140,7 +140,7 @@ func (a *Adapter) Start(ctx *adapter.Context) (*Instance, error) {
 		cancel()
 		return nil, fmt.Errorf("create QQ instance state: %w", err)
 	}
-	if len(ctx.Cursor) > 0 {
+	if config.Mode == "websocket" && len(ctx.Cursor) > 0 {
 		if err := json.Unmarshal(ctx.Cursor, &i.cursor); err != nil {
 			cancel()
 			return nil, fmt.Errorf("decode QQ cursor: %w", err)

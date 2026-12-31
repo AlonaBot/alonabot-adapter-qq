@@ -149,6 +149,10 @@ func (i *instance) runGateway(g *gateway) {
 			return
 		}
 		status := websocket.CloseStatus(err)
+		if status == 4014 && i.config.GuildMessages == "all" {
+			i.fail(fmt.Errorf("QQ rejected the subscription, check channel permissions or set guild_messages to mentions: %w", err))
+			return
+		}
 		if status == 4001 || status == 4002 || status == 4004 || (status >= 4010 && status <= 4014) || status == 4914 || status == 4915 {
 			i.fail(fmt.Errorf("QQ gateway rejected authentication or intents: %w", err))
 			return
@@ -254,6 +258,13 @@ func (i *instance) receiveGateway(g *gateway) error {
 				if err := i.core.SaveCursor(ctx, []byte(`{}`)); err != nil {
 					return err
 				}
+			}
+			// QQ 在 OP 9 后才发送 4014 等关闭码。最多等一个重连间隔，保留无关闭帧时的重连路径。
+			closeCtx, stop := context.WithTimeout(ctx, reconnectInterval)
+			_, _, closeErr := g.conn.Read(closeCtx)
+			stop()
+			if closeErr != nil && !errors.Is(closeErr, context.DeadlineExceeded) {
+				return fmt.Errorf("QQ gateway session is invalid: %w", closeErr)
 			}
 			return errors.New("QQ gateway session is invalid")
 		case opDispatch:

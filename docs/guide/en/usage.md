@@ -37,6 +37,8 @@ Restart or re-enable the instance through Core management after editing. One Ada
 
 ## Webhook
 
+Save the transport and event selection separately in the QQ dashboard. For selective delivery, enable both `GROUP_AT_MESSAGE_CREATE` and `GROUP_MESSAGE_CREATE`. Once QQ verifies the callback URL, mention the bot with `/sid` in the group to verify delivery.
+
 Reverse-proxy public HTTPS to Core and configure this QQ callback URL:
 
 ```text
@@ -48,6 +50,8 @@ https://YOUR_DOMAIN/plugins/alonabot-adapter-qq/webhook/main
 Your deployment supplies the HTTPS domain and certificate. Start the Core instance before saving QQ's callback settings so verification can complete.
 
 ## WebSocket
+
+Switch delivery to WebSocket under Developer Settings → Events and Callbacks in the QQ bot dashboard before changing the instance. If QQ still delivers via Webhook, the gateway can authenticate without receiving group messages. Verify delivery with a real group message. For `4014 disallowed intents`, check channel permissions. Use `guild_messages=mentions` if you only need group messages.
 
 Set `mode` to `websocket`. The Adapter obtains the gateway, authenticates, follows QQ's heartbeat interval, saves its Session/processed sequence and resumes after disconnects. The account shows **Reconnecting** with the reason in the meantime. No inbound callback is needed. Confirm account-specific WebSocket availability during live testing: older SDK deprecation notices and current API documentation differ in age.
 

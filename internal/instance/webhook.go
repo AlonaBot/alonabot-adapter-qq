@@ -78,6 +78,8 @@ func (a *Adapter) webhook(w http.ResponseWriter, r *http.Request) {
 		slog.Info(fmt.Sprintf("QQ %s webhook callback verified", i.id), "instance_id", i.id)
 		writeJSON(w, map[string]string{"plain_token": challenge.PlainToken, "signature": hex.EncodeToString(sig)})
 	case opDispatch:
+		// 回调序号与网关 Session 无关，切回 WebSocket 时重新鉴权。
+		p.Sequence = nil
 		if err := i.dispatch(ctx, p, body); err != nil {
 			slog.Error(fmt.Sprintf("QQ %s webhook event delivery failed (event %q, id %q): %v", i.id, p.Event, p.ID, i.client.Safe(err)), "instance_id", i.id, "error", i.client.Safe(err))
 			w.WriteHeader(http.StatusInternalServerError)

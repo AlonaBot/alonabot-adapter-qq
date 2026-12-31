@@ -72,14 +72,23 @@ func Convert(p protocol.Payload, raw []byte, instanceID, accountID, appID string
 	event.Actor = &message.Actor{ExternalUserID: user, AdapterInstanceID: instanceID, DisplayName: incoming.Author.Username}
 	text := incoming.Content
 	toMe := scene == protocol.SceneC2C || scene == protocol.SceneDM || p.Event == "GROUP_AT_MESSAGE_CREATE" || p.Event == "AT_MESSAGE_CREATE"
+	selfID := accountID
 	for _, mention := range incoming.Mentions {
+		if scene == protocol.SceneGroup && mention.IsYou {
+			toMe = true
+			selfID = mention.MemberOpenID
+			if selfID == "" {
+				selfID = mention.ID
+			}
+			break
+		}
 		if mention.ID == accountID {
 			toMe = true
 		}
 	}
 	// QQ 的 @事件可能仍含机器人前缀，只移除这个确定指向本机器人的前缀。
-	if toMe {
-		for _, prefix := range []string{"<@!" + accountID + ">", "<@" + accountID + ">"} {
+	if toMe && selfID != "" {
+		for _, prefix := range []string{"<@!" + selfID + ">", "<@" + selfID + ">"} {
 			if strings.HasPrefix(text, prefix) {
 				text = strings.TrimPrefix(text, prefix)
 				text = strings.TrimLeft(text, " ")
