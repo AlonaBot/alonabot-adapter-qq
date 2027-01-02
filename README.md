@@ -66,7 +66,7 @@ Automated verification uses local QQ simulators and real Core/SDK. Live account 
 
 ## Development
 
-`qq.New()` supplies the adapter with its embedded project resources. To run it on its own, put `bot.json` in the working directory and use `go run ./cmd/alonabot-adapter-qq` from the repository root. The [standalone guide](docs/development/en/README.md#run-standalone) shows the account settings and how to send a message.
+Build with the matching AlonaBot CLI to include project resources. To run it on its own, put `bot.json` in the working directory and use `go run ./cmd/alonabot-adapter-qq` from the repository root. The [standalone guide](docs/development/en/README.md#run-standalone) shows the account settings and how to send a message.
 
 - [Development and verification](docs/development/en/README.md) · [Contributing](CONTRIBUTING.md)
 - [Coding standards](docs/standards/en/README.md) · [Packaging and releases](docs/development/en/releasing.md)

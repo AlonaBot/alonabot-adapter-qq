@@ -24,7 +24,7 @@ alonabot test .
 
 ## 目录结构
 
-- `adapter.go`：公开 `New() adapter.Adapter[*Instance]`，为普通 Go 构建与嵌入宿主提供内嵌的 `plugin.yaml`、`adapter_config_schema.json` 和 `assets/`。CLI 注入的资源优先。
+- `adapter.go` 提供 `New() adapter.Adapter[*Instance]`。配套 AlonaBot CLI 在构建时自动收集清单、配置 Schema、翻译和静态资源。直接使用 `go build` 时，Go 工具链不会注入工程资源。
 - [公开包 `message/`](../../../message/) 提供仅供出站的 QQ 原生 Markdown 片段。
 - `internal/instance/` 管理账号注册、配置、启停、Webhook 与 WebSocket、游标、会话状态和发送锁，可调用其余四个内部包。
 - `internal/inbound/` 将 QQ 消息、附件和按钮互动转换为 Core 事件，内部只依赖 `protocol`。
